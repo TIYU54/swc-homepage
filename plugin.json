@@ -1,0 +1,48 @@
+{
+    "name": "swc-homepage",
+    "author": "失焦",
+    "url": "https://github.com/TIYU54/swc-homepage",
+    "version": "1.1.87",
+    "minAppVersion": "3.0.0",
+    "backends": [
+        "all"
+    ],
+    "frontends": [
+        "desktop",
+        "browser-desktop"
+    ],
+    "displayName": {
+        "default": "Personal Homepage",
+        "zh_CN": "个人主页"
+    },
+    "description": {
+        "default": "A card-based personal homepage with top segmented navigation: favorite docs with group tabs and drag sorting, recent docs, quick notes, today's todos, a diary calendar, a 12-week writing heatmap, focus timer and full-text search, plus linked Project Hub nodes and a Lumen Gallery card (5 display styles, album filtering). Ships 15 skins, a follow-SiYuan theme and deep-night mode in the same dashboard style as Project Hub.",
+        "zh_CN": "卡片式个人主页：顶栏分段导航，常用文档分组切换与拖拽排序，随手记、今日待办、日历日记、写作热力图、专注计时和全文搜索，联动项目管家节点与光影图库（5 种展示风格、相册筛选），支持 15 套皮肤、跟随思源与深夜模式，与项目管家同一套仪表盘风格。"
+    },
+    "readme": {
+        "default": "README.md",
+        "zh_CN": "README_zh_CN.md"
+    },
+    "icon": "icon.png",
+    "preview": "preview.png",
+    "keywords": [
+        "主页",
+        "homepage",
+        "个人主页",
+        "仪表盘",
+        "搜索",
+        "最近文档",
+        "常用文档",
+        "书签",
+        "日历",
+        "日记",
+        "随手记",
+        "统计",
+        "图库",
+        "待办",
+        "热力图",
+        "专注",
+        "项目节点",
+        "快捷捕获"
+    ]
+}
