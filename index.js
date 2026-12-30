@@ -24,10 +24,14 @@ const FOCUS_FILE = "focus.json";
 const BOOKMARKS_FILE = "bookmarks.json";
 const WEATHER_FILE = "weather.json";
 const SUBS_FILE = "subscriptions.json";
+const TEMPLATES_FILE = "templates.json";
+const ASSETS_FILE = "assets.json";
+const HABITS_FILE = "habits.json";
+const COUNTDOWNS_FILE = "countdowns.json";
 const WEATHER_DEFAULT_CITY = "成都";
 const WEATHER_TTL = 30 * 60 * 1000;
 const PLUGIN_TITLE = "个人主页";
-const VERSION = "1.5.11"; // 与 plugin.json 的 version 保持一致
+const VERSION = "1.5.12"; // 与 plugin.json 的 version 保持一致
 
 /* ------------------------------------------------------------------ *
  * 常量
@@ -51,11 +55,15 @@ const CARDS = [
     { key: "heatmap", label: "写作热力图", desc: "右栏近 12 周每日写作字数，点格子看当天文档或新建日记" },
     { key: "focus", label: "专注计时", desc: "右栏正计时或 25 分钟番茄钟，自动累计今日专注时长" },
     { key: "gallery", label: "光影图库", desc: "联动光影图库：最近照片墙，点开看大图或进入图库；需启用或下载光影图库插件" },
-    { key: "subscriptions", label: "订阅管理", desc: "螺旋日历式订阅管理：顶部本月剩余待付、日历展示扣费日与应用图标、下方即将扣费清单" }
+    { key: "subscriptions", label: "订阅管理", desc: "螺旋日历式订阅管理：顶部本月剩余待付、日历展示扣费日与应用图标、下方即将扣费清单" },
+    { key: "templates", label: "快捷模板", desc: "一键按思源模板或自定义 Markdown 在指定笔记本新建文档，支持日期占位符" },
+    { key: "assets", label: "我的装备", desc: "记录数码设备与大件物品购入价、服役天数、日均折旧成本与保修到期提醒" },
+    { key: "habits", label: "习惯打卡", desc: "每日微习惯与本周 7 天圆点打卡，自动统计连续打卡天数" },
+    { key: "countdowns", label: "倒数日", desc: "右栏重要节点倒数与正数日：支持焦点置顶、进度条与按年/按月循环" }
 ];
 
-/* Pro 收费功能：联动卡片需要激活码才能开启和显示 */
-const PRO_CARD_KEYS = ["project", "gallery", "reader", "subscriptions"];
+/* Pro 收费功能：联动与高级卡片需要激活码才能开启和显示 */
+const PRO_CARD_KEYS = ["project", "gallery", "reader", "subscriptions", "assets", "habits"];
 /* Ed25519 公钥（可公开，对应 swc-license/public-key.txt；私钥不随插件分发） */
 const PRO_PUBKEY_B64 = "jmeVRq1I4Ckq7nSoGEJgsHB8-LDK2oBlGCJqKZ8-V1c";
 const PRO_CODE_PREFIX = "SWC1";
@@ -356,17 +364,18 @@ const skinsHTML = (cfg) => allSkinsOf(cfg).map((s) => `<span class="swh-skin-ite
 const FOCUS_POMO = 25; // 番茄钟时长（分钟）
 
 /* 主页卡片分区与默认顺序（可拖动排序，存 config.cardOrder / railOrder） */
-const CARD_KEYS = ["quick", "recent", "notes", "todos", "spaces", "bookmarks", "subscriptions", "reader", "gallery"];
-const RAIL_KEYS = ["weather", "calendar", "usage", "heatmap", "project", "focus"];
+const CARD_KEYS = ["quick", "templates", "recent", "notes", "todos", "habits", "spaces", "bookmarks", "subscriptions", "assets", "reader", "gallery"];
+const RAIL_KEYS = ["weather", "calendar", "countdowns", "usage", "heatmap", "project", "focus"];
 /* 顶栏导航可自定义的中间页面（总览固定首位、设置固定末位） */
-const NAV_MID_KEYS = ["quick", "notes", "todos", "bookmarks", "subscriptions"];
+const NAV_MID_KEYS = ["quick", "notes", "todos", "bookmarks", "subscriptions", "assets"];
 const NAV_META = {
     home: { label: "总览", desc: "今日总览与主页卡片" },
-    quick: { label: "常用文档", desc: "自定义分组与置顶文档" },
-    notes: { label: "随手记", desc: "所有随手记与追加设置" },
-    todos: { label: "今日待办", desc: "待办增删、今天与明天安排" },
+    quick: { label: "常用", desc: "自定义分组与置顶文档" },
+    notes: { label: "随记", desc: "所有随手记与追加设置" },
+    todos: { label: "待办", desc: "待办增删、今天与明天安排" },
     bookmarks: { label: "网页书签", desc: "书签分组、置顶与访问统计" },
-    subscriptions: { label: "订阅管理", desc: "螺旋日历、月度汇总与全部订阅" },
+    subscriptions: { label: "订阅", desc: "螺旋日历、月度汇总与全部订阅" },
+    assets: { label: "资产", desc: "装备清单、日均折旧与保修提醒" },
     settings: { label: "设置", desc: "外观、导航、卡片与数据" }
 };
 
@@ -876,6 +885,10 @@ const ICON = {
     external: `<svg viewBox="0 0 24 24"><path d="M9.5 5H19v9.5M19 5l-9 9M8.5 7H6a1.5 1.5 0 0 0-1.5 1.5V18A1.5 1.5 0 0 0 6 19.5h9.5A1.5 1.5 0 0 0 17 18v-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     layout: `<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.3" y="3.5" width="7.2" height="4.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.3" y="10.1" width="7.2" height="10.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`,
     heartFill: `<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.4-7.5-9.4A4.3 4.3 0 0 1 12 7.8a4.3 4.3 0 0 1 7.5 2.8C19.5 15.6 12 20 12 20z" fill="currentColor"/></svg>`,
+    zap: `<svg viewBox="0 0 24 24"><path d="M13 3L4.5 13.5H12L11 21l8.5-10.5H12L13 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
+    box: `<svg viewBox="0 0 24 24"><path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6L12 3.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M4 7.6 12 12l8-4.4M12 12v8.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
+    flame: `<svg viewBox="0 0 24 24"><path d="M12.3 3.2c.6 3.1-1.9 4.7-2.4 7.2-.2 1 .3 2 1.2 2.4.9.3 1.9-.2 2.3-1.2.4-1 .2-2.2-.2-3.1 2.7 1.2 4.8 3.7 4.8 6.8a6 6 0 1 1-12 0c0-3.3 2.5-5.7 4.2-8.2.9-1.3 1.5-2.5 2.1-3.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
+    hourglass: `<svg viewBox="0 0 24 24"><path d="M6.5 3.5h11M6.5 20.5h11M7.5 3.5v3.1a4.5 4.5 0 0 0 2.1 3.8l2.4 1.6 2.4-1.6a4.5 4.5 0 0 0 2.1-3.8V3.5M7.5 20.5v-3.1a4.5 4.5 0 0 1 2.1-3.8l2.4-1.6 2.4 1.6a4.5 4.5 0 0 1 2.1 3.8v3.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     star: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 1 5.6L12 16.6 6.9 19.3l1-5.6-4-4 5.6-.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
     starFill: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 1 5.6L12 16.6 6.9 19.3l1-5.6-4-4 5.6-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`
 };
@@ -1323,6 +1336,446 @@ function defaultSubsData(baseDate) {
     };
 }
 
+/* ------------------------------------------------------------------ *
+ * 快捷模板 / 我的装备 / 习惯打卡 / 倒数日 数据模型与工具
+ * ------------------------------------------------------------------ */
+
+const MINI_ICONS = {
+    audio: `<svg viewBox="0 0 16 16"> <path d="M2.8 9.2V8a5.2 5.2 0 1 1 10.4 0v1.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="8.2" width="3.2" height="5.2" rx="1.5"/> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="10.8" y="8.2" width="3.2" height="5.2" rx="1.5"/> </svg>`,
+    bolt: `<svg viewBox="0 0 16 16"> <path fill="currentColor" d="M8.85 1.5a.75.75 0 0 1 .65.95L8.4 6.5h3.85a.75.75 0 0 1 .6 1.2l-5.7 6.8a.75.75 0 0 1-1.3-.65L7 9.5H3.75a.75.75 0 0 1-.6-1.2l5.15-6.55a.75.75 0 0 1 .55-.25Z"/> </svg>`,
+    book: `<svg viewBox="0 0 16 16"> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M2 4.2c0-.95.75-1.7 1.7-1.7h2.1c1.1 0 1.95.65 2.2 1.55.25-.9 1.1-1.55 2.2-1.55h2.1c.95 0 1.7.75 1.7 1.7v7.9c0 .95-.75 1.7-1.7 1.7h-2.1c-.95 0-1.75.45-2.2 1.1-.45-.65-1.25-1.1-2.2-1.1H3.7c-.95 0-1.7-.75-1.7-1.7Z"/> <path d="M8 4.2v9.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> <path d="M4.2 6h1.6M4.2 8.8h1.6M10.2 6h1.6M10.2 8.8h1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/> </svg>`,
+    camera: `<svg viewBox="0 0 16 16"> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M2 6a2.25 2.25 0 0 1 2.25-2.25H5l.9-1.25h4.2l.9 1.25h.75A2.25 2.25 0 0 1 14 6v5.25A2.25 2.25 0 0 1 11.75 13.5H4.25A2.25 2.25 0 0 1 2 11.25Z"/> <circle cx="8" cy="8.6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/> </svg>`,
+    clipboard: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="3" y="2.5" width="10" height="12" rx="2.25"/> <rect fill="currentColor" x="5.5" y="1.5" width="5" height="2.4" rx="1.15"/> <path d="M5.5 7.5h5M5.5 10.5h3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> </svg>`,
+    droplet: `<svg viewBox="0 0 16 16"> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 2c2.8 3.6 4.5 6.1 4.5 8.1A4.5 4.5 0 0 1 3.5 10.1C3.5 8.1 5.2 5.6 8 2Z"/> <path d="M6.2 10.4a2.2 2.2 0 0 0 1.8 1.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> </svg>`,
+    gear: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="1.5" y="4" width="13" height="8.5" rx="2.25"/> <path d="M4.2 7h.01M6.7 7h.01M9.2 7h.01M11.7 7h.01M5 9.8h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> </svg>`,
+    home: `<svg viewBox="0 0 16 16"> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M3.25 7.1 8 3.35l4.75 3.75v5.15c0 .94-.76 1.7-1.7 1.7H4.95c-.94 0-1.7-.76-1.7-1.7Z"/> <path fill="currentColor" d="M6.65 14v-3.3c0-.74.6-1.35 1.35-1.35s1.35.61 1.35 1.35V14Z"/> <path d="m2.1 7.7 5.35-4.22a.85.85 0 0 1 1.1 0l5.35 4.22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/> </svg>`,
+    language: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="2.5" width="12" height="11" rx="2.75"/> <path d="M5.2 11.2 8 4.8l2.8 6.4M6.2 9.1h3.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/> </svg>`,
+    laptop: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2.5" y="3" width="11" height="8" rx="1.75"/> <path d="M1.5 12.5h13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/> </svg>`,
+    meditate: `<svg viewBox="0 0 16 16"> <circle fill="currentColor" cx="8" cy="4.2" r="1.75"/> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M3.2 11.6c0-2.1 2.15-3.8 4.8-3.8s4.8 1.7 4.8 3.8a1.75 1.75 0 0 1-1.75 1.75h-6.1A1.75 1.75 0 0 1 3.2 11.6Z"/> <path d="M2.2 12.2h11.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> </svg>`,
+    moon: `<svg viewBox="0 0 16 16"> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8a5.75 5.75 0 1 0 7.3 7.3Z"/> <path d="M11.6 3.1v2.2M10.5 4.2h2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/> </svg>`,
+    nas: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2.5" y="2" width="11" height="12" rx="2.25"/> <path d="M5.2 5v6M8 5v6M10.8 5v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> <circle fill="currentColor" cx="8" cy="12.6" r="0.8"/> </svg>`,
+    other: `<svg viewBox="0 0 16 16"> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 1.8 13.5 4.8v6.4L8 14.2 2.5 11.2V4.8Z"/> <path d="M2.5 4.8 8 7.8l5.5-3M8 7.8v6.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/> </svg>`,
+    pen: `<svg viewBox="0 0 16 16"> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M3 13h10"/> <path d="m3 13 1-3.4 6.7-6.7a1.5 1.5 0 0 1 2.1 2.1L6.1 11.7 3 13Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/> <path d="M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> </svg>`,
+    phone: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="4" y="1.5" width="8" height="13" rx="2.25"/> <path d="M6.8 12.2h2.4M7 3.8h2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> </svg>`,
+    run: `<svg viewBox="0 0 16 16"> <circle class="icon-secondary" opacity="0.38" fill="currentColor" cx="10.2" cy="3.4" r="1.75"/> <path d="M4.5 6.8 7 5.5l2.2 1.4L11.5 9M7.2 7.2 6.4 10.6l3.1 1.4-.4 2.5M6.4 10.6 3.5 13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/> </svg>`,
+    sparkle: `<svg viewBox="0 0 16 16"> <path fill="currentColor" d="M8 1.5c.35 2.9 1.6 4.15 4.5 4.5-2.9.35-4.15 1.6-4.5 4.5-.35-2.9-1.6-4.15-4.5-4.5 2.9-.35 4.15-1.6 4.5-4.5Z"/> <path class="icon-secondary" opacity="0.38" fill="currentColor" d="M12.2 9.4c.2 1.35.8 1.95 2.15 2.15-1.35.2-1.95.8-2.15 2.15-.2-1.35-.8-1.95-2.15-2.15 1.35-.2 1.95-.8 2.15-2.15Z"/> </svg>`,
+    tablet: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2.5" y="2" width="11" height="12" rx="2.25"/> <circle fill="currentColor" cx="8" cy="11.8" r="0.9"/> </svg>`,
+    travel: `<svg viewBox="0 0 16 16"> <circle class="icon-secondary" opacity="0.38" fill="currentColor" cx="4.2" cy="10.8" r="2.4"/> <circle class="icon-secondary" opacity="0.38" fill="currentColor" cx="11.8" cy="10.8" r="2.4"/> <path d="M4.2 10.8 6.8 6.2h2.8l2.2 4.6M6.8 6.2 5.4 4.2M9.6 6.2 10.4 4.2h1.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/> </svg>`,
+    weekly: `<svg viewBox="0 0 16 16"> <rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2.5" y="2" width="9.5" height="12" rx="2.25"/> <path d="M5 6h4.5M5 9h2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/> <path d="m9.2 12.8 4.1-4.1a1.15 1.15 0 0 0-1.6-1.6l-4.1 4.1L7 13.5l2.2-.7Z" fill="currentColor"/> </svg>`,
+    sun: `<svg viewBox="0 0 16 16"><circle class="icon-secondary" opacity="0.38" fill="currentColor" cx="8" cy="8" r="3.5"/><path d="M8 1.8v1.35M8 12.85v1.35M1.8 8h1.35M12.85 8h1.35M3.6 3.6l.95.95M11.45 11.45l.95.95M12.4 3.6l-.95.95M4.55 11.45l-.95.95" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    dumbbell: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="5.5" width="2.4" height="5" rx="1.15"/><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="11.6" y="5.5" width="2.4" height="5" rx="1.15"/><rect fill="currentColor" x="4" y="4.25" width="2.3" height="7.5" rx="1.15"/><rect fill="currentColor" x="9.7" y="4.25" width="2.3" height="7.5" rx="1.15"/><path d="M6.3 8h3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    coffee: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M2.5 6.25h8.25v4.1a3.15 3.15 0 0 1-3.15 3.15H5.65A3.15 3.15 0 0 1 2.5 10.35Z"/><path d="M10.75 7.25h1.35a1.65 1.65 0 0 1 0 3.3h-1.35M5 4.25V3M8.25 4.25V2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 6.25h8.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    apple: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 5.1c-1.15-.75-2.8-.65-3.8.55-1.1 1.3-1.2 3.7-.35 5.45.7 1.4 1.85 2.4 2.9 2.4.55 0 .9-.25 1.25-.25s.7.25 1.25.25c1.05 0 2.2-1 2.9-2.4.85-1.75.75-4.15-.35-5.45-1-1.2-2.65-1.3-3.8-.55Z"/><path d="M8 5.1c.15-1.35.95-2.35 2.25-2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path fill="currentColor" d="M8.4 4.25c.85-1.25 2.2-1.85 3.35-1.55-.25 1.2-1.15 2.25-2.55 2.4Z"/></svg>`,
+    pill: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="m6.1 6.1 3.8 3.8-2.05 2.05a2.7 2.7 0 0 1-3.8-3.8Z"/><path fill="currentColor" d="m8.15 4.05a2.7 2.7 0 0 1 3.8 3.8L9.9 9.9 6.1 6.1Z"/></svg>`,
+    heart: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 13.75S2.25 10.6 2.25 6.75A3.2 3.2 0 0 1 8 4.8a3.2 3.2 0 0 1 5.75 1.95c0 3.85-5.75 7-5.75 7Z"/><path fill="currentColor" d="M8 13.75S2.25 10.6 2.25 6.75A3.2 3.2 0 0 1 8 4.8Z"/></svg>`,
+    leaf: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M13.5 2.5C8.5 2.5 3.75 5.25 3.5 10.6c-.04.85.65 1.55 1.5 1.5 5.35-.25 8.5-4.75 8.5-9.6Z"/><path d="M3 13.25c1.5-2.1 4.1-4.35 7.4-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    clock: `<svg viewBox="0 0 16 16"><circle class="icon-secondary" opacity="0.38" fill="currentColor" cx="8" cy="8" r="5.75"/><path d="M8 4.75V8l2.35 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    target: `<svg viewBox="0 0 16 16"><circle class="icon-secondary" opacity="0.38" fill="currentColor" cx="8" cy="8" r="5.75"/><circle cx="8" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="1.45" fill="currentColor"/></svg>`,
+    calendar: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="3.5" width="12" height="10.5" rx="2.25"/><path fill="currentColor" d="M2 5.75C2 4.51 3.01 3.5 4.25 3.5h7.5c1.24 0 2.25 1.01 2.25 2.25V6.6H2Z"/><path d="M5.5 2v2.25M10.5 2v2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="5.75" cy="9.8" r="1" fill="currentColor"/><circle cx="9.25" cy="9.8" r="1" fill="currentColor"/></svg>`,
+    code: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="1.75" y="2.75" width="12.5" height="10.5" rx="2.5"/><path d="m6.1 5.75-2.25 2.25 2.25 2.25m3.8-4.5 2.25 2.25-2.25 2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    bulb: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 2a4.5 4.5 0 0 0-2.65 8.15c.45.35.75.85.85 1.35h3.6c.1-.5.4-1 .85-1.35A4.5 4.5 0 0 0 8 2Z"/><path d="M6.25 12h3.5M6.75 14h2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    graduation: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M4.25 7.5v3.15c0 1.15 1.75 2.1 3.75 2.1s3.75-.95 3.75-2.1V7.5L8 9.25Z"/><path fill="currentColor" d="M7.5 3.15a1.15 1.15 0 0 1 1 0l5.35 2.55a.55.55 0 0 1 0 1L8.5 9.25a1.15 1.15 0 0 1-1 0L2.15 6.7a.55.55 0 0 1 0-1Z"/><path d="M13.5 6.75v3.75" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    folder: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M2 4.75C2 3.51 3.01 2.5 4.25 2.5h2.1c.48 0 .93.23 1.21.62l.54.76c.22.3.57.47.94.47h2.71c1.24 0 2.25 1.01 2.25 2.25v5.15C14 12.99 12.99 14 11.75 14h-7.5C3.01 14 2 12.99 2 11.75Z"/><path fill="currentColor" d="M2 7.5c0-.64.51-1.15 1.15-1.15h9.7c.64 0 1.15.51 1.15 1.15v4.25C14 12.99 12.99 14 11.75 14h-7.5C3.01 14 2 12.99 2 11.75Z"/></svg>`,
+    music: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" d="M6.25 11.25V4.2l6.5-1.45v7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="11.5" r="2.1" fill="currentColor"/><circle cx="11" cy="10" r="2.1" fill="currentColor"/></svg>`,
+    palette: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 2.25a5.75 5.75 0 1 0 1.55 11.29c.7-.2.95-.95.6-1.56a1.35 1.35 0 0 1 1.15-2.03h1.05A1.65 1.65 0 0 0 14 8.3 6.05 6.05 0 0 0 8 2.25Z"/><circle cx="5.75" cy="6.25" r="1" fill="currentColor"/><circle cx="8.75" cy="5.25" r="1" fill="currentColor"/><circle cx="11.1" cy="7.25" r="1" fill="currentColor"/><circle cx="5.6" cy="9.5" r="1" fill="currentColor"/></svg>`,
+    wallet: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="3.5" width="12" height="9.5" rx="2.25"/><path fill="currentColor" d="M10.25 6.75H14v3h-3.75a1.5 1.5 0 0 1 0-3Z"/><path d="M4.5 3.5l5.25-1.15c.65-.15 1.25.35 1.25 1V3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+    paw: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 8.2c-1.85 0-3.5 1.55-3.5 3.15 0 1.05.85 1.8 1.9 1.8.65 0 1.1-.25 1.6-.25s.95.25 1.6.25c1.05 0 1.9-.75 1.9-1.8C11.5 9.75 9.85 8.2 8 8.2Z"/><circle cx="3.8" cy="7.25" r="1.25" fill="currentColor"/><circle cx="6.45" cy="4.65" r="1.3" fill="currentColor"/><circle cx="9.55" cy="4.65" r="1.3" fill="currentColor"/><circle cx="12.2" cy="7.25" r="1.25" fill="currentColor"/></svg>`,
+    film: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="3" width="12" height="10" rx="2.25"/><path fill="currentColor" d="M6.8 6.15a.6.6 0 0 1 .9-.52l3.1 1.85a.6.6 0 0 1 0 1.04l-3.1 1.85a.6.6 0 0 1-.9-.52Z"/></svg>`,
+    game: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M4.6 4.5h6.8c1.65 0 2.85 1.5 2.55 3.1l-.55 3.15a1.85 1.85 0 0 1-3.1.95l-1.15-1.1H6.85L5.7 11.7a1.85 1.85 0 0 1-3.1-.95L2.05 7.6C1.75 6 2.95 4.5 4.6 4.5Z"/><path d="M5.5 6.6v2.3M4.35 7.75h2.3" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><circle cx="10.25" cy="7.1" r=".8" fill="currentColor"/><circle cx="11.5" cy="8.35" r=".8" fill="currentColor"/></svg>`,
+    star: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8 2.15c.28 0 .54.16.66.41l1.55 3.14 3.46.5c.58.09.82.8.4 1.22l-2.51 2.44.59 3.45c.1.58-.51 1.02-1.03.75L8 12.43l-3.12 1.63c-.52.27-1.13-.17-1.03-.75l.59-3.45-2.51-2.44c-.42-.42-.18-1.13.4-1.22l3.46-.5 1.55-3.14c.12-.25.38-.41.66-.41Z"/><path fill="currentColor" d="M8 2.15c-.28 0-.54.16-.66.41L5.79 5.7l-3.46.5c-.58.09-.82.8-.4 1.22l2.51 2.44-.59 3.45c-.1.58.51 1.02 1.03.75L8 12.43Z"/></svg>`,
+    doc: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M3 3.75C3 2.78 3.78 2 4.75 2h4.6L13 5.65v6.6C13 13.22 12.22 14 11.25 14h-6.5C3.78 14 3 13.22 3 12.25Z"/><path fill="currentColor" d="M9.35 2v2.5c0 .64.51 1.15 1.15 1.15H13Z"/><path d="M5.5 8.5h5M5.5 11h3.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    meeting: `<svg viewBox="0 0 16 16"><circle class="icon-secondary" opacity="0.38" fill="currentColor" cx="10.8" cy="5.6" r="2.1"/><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M8.5 13c.2-1.85 1.5-3.1 3.1-3.1 1.25 0 2.2.75 2.4 1.95.1.6-.35 1.15-.95 1.15Z"/><circle fill="currentColor" cx="5.8" cy="5.25" r="2.35"/><path fill="currentColor" d="M2 12.65C2.2 10.6 3.8 9.25 5.8 9.25s3.6 1.35 3.8 3.4c.06.6-.42 1.1-1.02 1.1H3.02c-.6 0-1.08-.5-1.02-1.1Z"/></svg>`,
+    journal: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2.75" y="2" width="10.5" height="12" rx="2"/><path fill="currentColor" d="M2.75 4c0-1.1.9-2 2-2H5.8v12H4.75c-1.1 0-2-.9-2-2Z"/><path d="M7.85 5.6h3.15M7.85 8.35h2.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    kanban: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="2.25" width="3.4" height="11.5" rx="1.2"/><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="6.3" y="2.25" width="3.4" height="8.2" rx="1.2"/><rect fill="currentColor" x="10.6" y="2.25" width="3.4" height="10" rx="1.2"/></svg>`,
+    mindmap: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" d="M6.25 8h2.1c1 0 1.35-3.25 2.4-3.25h.9M8.35 8c1 0 1.35 3.25 2.4 3.25h.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect fill="currentColor" x="1.75" y="6" width="4.75" height="4" rx="1.4"/><circle cx="12.5" cy="4.75" r="1.75" fill="currentColor"/><circle cx="12.5" cy="11.25" r="1.75" fill="currentColor"/></svg>`,
+    table: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="2.5" width="12" height="11" rx="2.25"/><path fill="currentColor" d="M2 4.75C2 3.51 3.01 2.5 4.25 2.5h7.5C12.99 2.5 14 3.51 14 4.75V6.1H2Z"/><path d="M2.25 9.75h11.5M6.75 6.1v7.25" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>`,
+    bookmark: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M3.75 3.75C3.75 2.78 4.53 2 5.5 2h5c.97 0 1.75.78 1.75 1.75v10.1a.45.45 0 0 1-.72.36L8 11.6l-3.53 2.61a.45.45 0 0 1-.72-.36Z"/><path fill="currentColor" d="M3.75 3.75C3.75 2.78 4.53 2 5.5 2h5c.97 0 1.75.78 1.75 1.75V5.5h-8.5Z"/></svg>`,
+    tag: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M2.25 4c0-.97.78-1.75 1.75-1.75h3.35c.46 0 .91.18 1.24.51l4.85 4.85a1.75 1.75 0 0 1 0 2.48l-3.35 3.35a1.75 1.75 0 0 1-2.48 0L2.76 8.59a1.75 1.75 0 0 1-.51-1.24Z"/><circle cx="5.75" cy="5.75" r="1.25" fill="currentColor"/></svg>`,
+    inbox: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M3.6 2.5h8.8c.78 0 1.46.53 1.65 1.29l.95 4.11v3.85c0 1.1-.9 2-2 2H3c-1.1 0-2-.9-2-2V7.9l.95-4.11A1.7 1.7 0 0 1 3.6 2.5Z"/><path fill="currentColor" d="M1 8.5h4.25c.35 1.05 1.35 1.8 2.75 1.8s2.4-.75 2.75-1.8H15v3.25c0 1.1-.9 2-2 2H3c-1.1 0-2-.9-2-2Z"/></svg>`,
+    mail: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="1.75" y="3.25" width="12.5" height="9.5" rx="2.25"/><path d="m3.1 5.1 4.15 3.1a1.25 1.25 0 0 0 1.5 0l4.15-3.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    briefcase: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="1.75" y="4.75" width="12.5" height="8.75" rx="2.25"/><path d="M5.75 4.75v-1c0-.7.55-1.25 1.25-1.25h2c.7 0 1.25.55 1.25 1.25v1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path fill="currentColor" d="M1.75 7c0-1.24 1.01-2.25 2.25-2.25h8c1.24 0 2.25 1.01 2.25 2.25v1.65H1.75Z"/><rect fill="currentColor" x="6.75" y="7.85" width="2.5" height="1.75" rx=".75"/></svg>`,
+    chart: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" d="M2.5 3.25v9.5h11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><rect fill="currentColor" x="4.5" y="8" width="2" height="3.25" rx=".8"/><rect fill="currentColor" x="7.75" y="5.5" width="2" height="5.75" rx=".8"/><rect fill="currentColor" x="11" y="3.75" width="2" height="7.5" rx=".8"/></svg>`,
+    flag: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M4.25 2.75h7.6c.75 0 1.2.8.8 1.43l-1.45 2.32 1.45 2.32c.4.63-.05 1.43-.8 1.43h-7.6Z"/><path d="M4 2.5v11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    pin: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M5.25 2.75h5.5l-.65 3.6 1.65 1.65v1.25H4.25V8l1.65-1.65Z"/><rect fill="currentColor" x="4.5" y="2" width="7" height="1.75" rx=".88"/><path d="M8 9.25V14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    monitor: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="1.75" y="2.5" width="12.5" height="8.5" rx="2"/><path d="M8 11v2.5M5.25 13.5h5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    desktop: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="2" y="5.25" width="12" height="5.5" rx="2"/><rect fill="currentColor" x="4.25" y="7.4" width="3.5" height="1.2" rx=".6"/><circle cx="11.5" cy="8" r=".85" fill="currentColor"/></svg>`,
+    watch: `<svg viewBox="0 0 16 16"><rect fill="currentColor" x="5.5" y="1.5" width="5" height="2.6" rx="1"/><rect fill="currentColor" x="5.5" y="11.9" width="5" height="2.6" rx="1"/><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="3.5" y="3.5" width="9" height="9" rx="2.75"/><path d="M8 6.1V8l1.45.95" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    projector: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="1.75" y="4.5" width="12.5" height="7" rx="2.25"/><circle cx="10.25" cy="8" r="2.15" fill="currentColor"/><path d="M4.25 8h2.25M4.5 11.5v1.5M11.5 11.5v1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    speaker: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="3.5" y="2" width="9" height="12" rx="2.25"/><circle cx="8" cy="5.25" r="1.15" fill="currentColor"/><circle cx="8" cy="10" r="2.25" fill="currentColor"/></svg>`,
+    router: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="1.75" y="8.25" width="12.5" height="5" rx="1.8"/><path d="M4.5 8.25 3.6 3.25M11.5 8.25l.9-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="5" cy="10.75" r=".85" fill="currentColor"/><circle cx="8" cy="10.75" r=".85" fill="currentColor"/><circle cx="11" cy="10.75" r=".85" fill="currentColor"/></svg>`,
+    ssd: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="3.25" y="2" width="9.5" height="12" rx="2.25"/><rect fill="currentColor" x="3.25" y="10.25" width="9.5" height="3.75" rx="1.5"/><circle cx="10.25" cy="12.1" r=".75" fill="currentColor" opacity="0.35"/><path d="M5.75 5.25h4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    mouse: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="4" y="2" width="8" height="12" rx="4"/><path d="M8 4.75v2.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    mic: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="5.5" y="2" width="5" height="7.5" rx="2.5"/><path d="M3.75 7.75a4.25 4.25 0 0 0 8.5 0M8 12v2M5.75 14h4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    power: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="3.5" y="5.25" width="9" height="8.5" rx="2.25"/><path d="M6 2.25v3M10 2.25v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path fill="currentColor" d="M8.5 7.25 6.4 9.75h1.55l-.45 2 2.1-2.5H8.05Z"/></svg>`,
+    chair: `<svg viewBox="0 0 16 16"><rect class="icon-secondary" opacity="0.38" fill="currentColor" x="4.5" y="2" width="7" height="6.25" rx="2"/><rect fill="currentColor" x="3.25" y="8.75" width="9.5" height="2.25" rx="1.1"/><path d="M8 11v2.75M5.25 13.75h5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    car: `<svg viewBox="0 0 16 16"><path class="icon-secondary" opacity="0.38" fill="currentColor" d="M3.6 7 4.8 4.15c.28-.66.93-1.1 1.65-1.1h3.1c.72 0 1.37.44 1.65 1.1L12.4 7h.35c.83 0 1.5.67 1.5 1.5v2.25c0 .7-.55 1.25-1.25 1.25H3c-.7 0-1.25-.55-1.25-1.25V8.5c0-.83.67-1.5 1.5-1.5Z"/><circle cx="4.6" cy="11.85" r="1.45" fill="currentColor"/><circle cx="11.4" cy="11.85" r="1.45" fill="currentColor"/><path d="M4.5 9.25h7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`
+};
+
+const EMOJI_TO_MINI = {
+    "📋": "clipboard",
+    "📝": "weekly",
+    "📖": "book",
+    "⚡": "bolt",
+    "🏃": "run",
+    "✨": "sparkle",
+    "🌙": "moon",
+    "💧": "droplet",
+    "🔤": "language",
+    "🧘": "meditate",
+    "✍️": "pen",
+    "✍": "pen",
+    "📱": "phone",
+    "💻": "laptop",
+    "📲": "tablet",
+    "🎧": "audio",
+    "📷": "camera",
+    "⌨️": "gear",
+    "⌨": "gear",
+    "🖥️": "nas",
+    "🖥": "nas",
+    "🏠": "home",
+    "🚲": "travel",
+    "📦": "other"
+};
+
+function renderMiniIcon(raw, fallbackKey) {
+    const s = String(raw || "").trim();
+    if (s && MINI_ICONS[s]) return MINI_ICONS[s];
+    if (s && EMOJI_TO_MINI[s] && MINI_ICONS[EMOJI_TO_MINI[s]]) return MINI_ICONS[EMOJI_TO_MINI[s]];
+    if (s) return esc(s);
+    const fb = fallbackKey && MINI_ICONS[fallbackKey] ? fallbackKey : "bolt";
+    return MINI_ICONS[fb];
+}
+
+const MINI_ICON_LIST = [
+    { key: "clipboard", label: "清单" },
+    { key: "weekly", label: "周报" },
+    { key: "book", label: "阅读" },
+    { key: "bolt", label: "快捷" },
+    { key: "pen", label: "写作" },
+    { key: "sparkle", label: "复盘" },
+    { key: "run", label: "运动" },
+    { key: "moon", label: "睡眠" },
+    { key: "droplet", label: "喝水" },
+    { key: "language", label: "外语" },
+    { key: "meditate", label: "冥想" },
+    { key: "phone", label: "手机" },
+    { key: "laptop", label: "电脑" },
+    { key: "tablet", label: "平板" },
+    { key: "audio", label: "耳机" },
+    { key: "camera", label: "相机" },
+    { key: "gear", label: "外设" },
+    { key: "nas", label: "存储" },
+    { key: "home", label: "居家" },
+    { key: "travel", label: "出行" },
+    { key: "sun", label: "早起" },
+    { key: "dumbbell", label: "健身" },
+    { key: "coffee", label: "咖啡" },
+    { key: "apple", label: "饮食" },
+    { key: "pill", label: "补剂" },
+    { key: "heart", label: "健康" },
+    { key: "leaf", label: "户外" },
+    { key: "clock", label: "专注" },
+    { key: "target", label: "目标" },
+    { key: "calendar", label: "日程" },
+    { key: "code", label: "编程" },
+    { key: "bulb", label: "灵感" },
+    { key: "graduation", label: "学习" },
+    { key: "folder", label: "整理" },
+    { key: "music", label: "音乐" },
+    { key: "palette", label: "绘画" },
+    { key: "wallet", label: "记账" },
+    { key: "paw", label: "宠物" },
+    { key: "film", label: "观影" },
+    { key: "game", label: "游戏" },
+    { key: "star", label: "重要" },
+    { key: "doc", label: "文档" },
+    { key: "meeting", label: "会议" },
+    { key: "journal", label: "日记" },
+    { key: "kanban", label: "看板" },
+    { key: "mindmap", label: "脑图" },
+    { key: "table", label: "表格" },
+    { key: "bookmark", label: "书签" },
+    { key: "tag", label: "标签" },
+    { key: "inbox", label: "收集箱" },
+    { key: "mail", label: "邮件" },
+    { key: "briefcase", label: "工作" },
+    { key: "chart", label: "数据" },
+    { key: "flag", label: "里程碑" },
+    { key: "pin", label: "置顶" },
+    { key: "other", label: "其他" }
+];
+
+function resolveMiniIconKey(raw, fallback) {
+    const s = String(raw || "").trim();
+    if (s && MINI_ICONS[s]) return s;
+    if (s && EMOJI_TO_MINI[s] && MINI_ICONS[EMOJI_TO_MINI[s]]) return EMOJI_TO_MINI[s];
+    return fallback && MINI_ICONS[fallback] ? fallback : "bolt";
+}
+
+const TPL_PRIORITY_KEYS = new Set(["clipboard", "weekly", "doc", "meeting", "journal", "kanban", "mindmap", "table", "bookmark", "tag", "inbox", "mail", "briefcase", "chart", "flag", "pin", "book", "pen", "sparkle", "bolt", "code", "calendar", "folder", "bulb"]);
+
+function miniIconPickerHTML(selected, act, fieldAttr) {
+    const sel = resolveMiniIconKey(selected, "bolt");
+    const list = act === "tpl-icon"
+        ? [...MINI_ICON_LIST.filter((it) => TPL_PRIORITY_KEYS.has(it.key)), ...MINI_ICON_LIST.filter((it) => !TPL_PRIORITY_KEYS.has(it.key))]
+        : MINI_ICON_LIST;
+    const btns = list.map((it) => `<button type="button" class="swh-icopick__btn${it.key === sel ? " is-on" : ""}" data-act="${act}" data-val="${it.key}" title="${it.label}" aria-label="${it.label}">${MINI_ICONS[it.key]}</button>`).join("");
+    return `<input type="hidden" ${fieldAttr} value="${esc(sel)}"><div class="swh-icopick">${btns}</div>`;
+}
+
+function defaultTemplatesData() {
+    return {
+        items: [
+            { id: "tpl_meeting", name: "会议纪要", icon: "clipboard", box: "", path: "/会议纪要/{YYYY-MM-DD} 会议纪要", tplPath: "", content: "# {YYYY-MM-DD} 会议纪要\n\n- **参与人**：\n- **核心议题**：\n\n## 讨论要点\n\n-\n\n## 待办与负责人\n\n- [ ] " },
+            { id: "tpl_weekly", name: "周报复盘", icon: "weekly", box: "", path: "/周报/{YYYY-MM-DD} 周报", tplPath: "", content: "# {YYYY-MM-DD} 周报复盘\n\n## 本周完成\n\n-\n\n## 下周计划\n\n- [ ] \n\n## 反思与收获\n\n" },
+            { id: "tpl_reading", name: "读书笔记", icon: "book", box: "", path: "/读书笔记/{MM月DD日} 读书笔记", tplPath: "", content: "# 书名\n\n- **作者**：\n- **日期**：{YYYY-MM-DD}\n\n## 核心摘录\n\n> \n\n## 我的思考\n\n" }
+        ]
+    };
+}
+
+function normalizeTemplates(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) return defaultTemplatesData();
+    const items = raw.items.filter((x) => x && x.name).map((x) => ({
+        id: String(x.id || uid("tpl")),
+        name: String(x.name || "").trim().slice(0, 32),
+        icon: String(x.icon || "bolt").trim().slice(0, 16) || "bolt",
+        box: String(x.box || "").trim(),
+        path: String(x.path || "/{YYYY-MM-DD} 新建文档").trim(),
+        tplPath: String(x.tplPath || "").trim(),
+        content: String(x.content || "")
+    }));
+    return { items };
+}
+
+function renderTemplatePlaceholders(str, d) {
+    const dt = d || new Date();
+    const Y = String(dt.getFullYear());
+    const M = pad2(dt.getMonth() + 1);
+    const D = pad2(dt.getDate());
+    const h = pad2(dt.getHours());
+    const m = pad2(dt.getMinutes());
+    return String(str || "")
+        .replace(/\{YYYY-MM-DD\}/g, `${Y}-${M}-${D}`)
+        .replace(/\{YYYY\}/g, Y)
+        .replace(/\{MM\}/g, M)
+        .replace(/\{DD\}/g, D)
+        .replace(/\{MM月DD日\}/g, `${dt.getMonth() + 1}月${dt.getDate()}日`)
+        .replace(/\{HH:mm\}/g, `${h}:${m}`);
+}
+
+const ASSET_CATEGORIES = [
+    { key: "phone", label: "手机", icon: MINI_ICONS.phone },
+    { key: "laptop", label: "电脑", icon: MINI_ICONS.laptop },
+    { key: "desktop", label: "主机", icon: MINI_ICONS.desktop },
+    { key: "monitor", label: "显示器", icon: MINI_ICONS.monitor },
+    { key: "tablet", label: "平板", icon: MINI_ICONS.tablet },
+    { key: "watch", label: "手表", icon: MINI_ICONS.watch },
+    { key: "audio", label: "耳机", icon: MINI_ICONS.audio },
+    { key: "speaker", label: "音响", icon: MINI_ICONS.speaker },
+    { key: "mic", label: "麦克风", icon: MINI_ICONS.mic },
+    { key: "camera", label: "相机", icon: MINI_ICONS.camera },
+    { key: "projector", label: "投影仪", icon: MINI_ICONS.projector },
+    { key: "gear", label: "键盘", icon: MINI_ICONS.gear },
+    { key: "mouse", label: "鼠标", icon: MINI_ICONS.mouse },
+    { key: "nas", label: "NAS", icon: MINI_ICONS.nas },
+    { key: "ssd", label: "硬盘", icon: MINI_ICONS.ssd },
+    { key: "router", label: "路由器", icon: MINI_ICONS.router },
+    { key: "power", label: "充电器", icon: MINI_ICONS.power },
+    { key: "game", label: "游戏机", icon: MINI_ICONS.game },
+    { key: "chair", label: "桌椅", icon: MINI_ICONS.chair },
+    { key: "home", label: "家电", icon: MINI_ICONS.home },
+    { key: "car", label: "汽车", icon: MINI_ICONS.car },
+    { key: "travel", label: "出行", icon: MINI_ICONS.travel },
+    { key: "other", label: "其他", icon: MINI_ICONS.other }
+];
+
+function defaultAssetsData() {
+    const today = fmtDateKey(new Date());
+    const yrAgo = fmtDateKey(new Date(Date.now() - 320 * 86400000));
+    const halfYr = fmtDateKey(new Date(Date.now() - 160 * 86400000));
+    return {
+        items: [
+            { id: "ast_demo1", name: "MacBook Pro", category: "laptop", price: 14999, buyDate: yrAgo, warrantyMonths: 12, status: "active", resalePrice: 0, note: "主力开发机" },
+            { id: "ast_demo2", name: "AirPods Pro", category: "audio", price: 1699, buyDate: halfYr, warrantyMonths: 12, status: "active", resalePrice: 0, note: "日常通勤降噪" }
+        ]
+    };
+}
+
+function normalizeAssets(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) return defaultAssetsData();
+    const today = fmtDateKey(new Date());
+    const items = raw.items.filter((x) => x && x.name).map((x) => ({
+        id: String(x.id || uid("ast")),
+        name: String(x.name || "").trim().slice(0, 48),
+        category: ASSET_CATEGORIES.some((c) => c.key === x.category) ? x.category : "other",
+        price: Math.max(0, Number(x.price) || 0),
+        buyDate: /^\d{4}-\d{2}-\d{2}$/.test(String(x.buyDate || "")) ? String(x.buyDate) : today,
+        warrantyMonths: Math.max(0, Math.min(240, Number(x.warrantyMonths) || 0)),
+        status: ["active", "sold", "retired"].includes(x.status) ? x.status : "active",
+        resalePrice: Math.max(0, Number(x.resalePrice) || 0),
+        endDate: /^\d{4}-\d{2}-\d{2}$/.test(String(x.endDate || "")) ? String(x.endDate) : "",
+        note: String(x.note || "").trim().slice(0, 120)
+    }));
+    return { items };
+}
+
+function parseYMD(str) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str || ""));
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function calcAssetMeta(item, nowDate) {
+    const now = nowDate || new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const buy = parseYMD(item.buyDate) || todayMid;
+    const end = (item.status !== "active" && parseYMD(item.endDate)) || todayMid;
+    const days = Math.max(1, Math.round((end - buy) / 86400000) + 1);
+    const netCost = item.status === "sold" ? Math.max(0, (Number(item.price) || 0) - (Number(item.resalePrice) || 0)) : (Number(item.price) || 0);
+    const daily = netCost / days;
+    let warrantyLeft = null;
+    let warrantyEnd = "";
+    if (item.warrantyMonths > 0) {
+        const targetM = buy.getMonth() + item.warrantyMonths;
+        const maxD = new Date(buy.getFullYear(), targetM + 1, 0).getDate();
+        const wEnd = new Date(buy.getFullYear(), targetM, Math.min(buy.getDate(), maxD));
+        warrantyEnd = fmtDateKey(wEnd);
+        warrantyLeft = Math.round((wEnd - todayMid) / 86400000);
+    }
+    const cat = ASSET_CATEGORIES.find((c) => c.key === item.category) || ASSET_CATEGORIES[ASSET_CATEGORIES.length - 1];
+    return { days, netCost, daily, warrantyLeft, warrantyEnd, cat };
+}
+
+function fmtMoneyCNY(v) {
+    const n = Number(v) || 0;
+    if (n >= 10000) return `¥${(n / 10000).toFixed(2).replace(/\.?0+$/, "")}万`;
+    if (Number.isInteger(n)) return `¥${n.toLocaleString("zh-CN")}`;
+    return `¥${n.toFixed(1)}`;
+}
+
+const HABIT_PRESETS = [
+    { name: "阅读 30 分钟", icon: "book" },
+    { name: "运动出汗", icon: "run" },
+    { name: "早睡早起", icon: "moon" },
+    { name: "多喝水", icon: "droplet" },
+    { name: "学英语", icon: "language" },
+    { name: "冥想放空", icon: "meditate" },
+    { name: "每日写作", icon: "pen" },
+    { name: "晚间复盘", icon: "sparkle" }
+];
+
+function defaultHabitsData() {
+    const today = fmtDateKey(new Date());
+    const yest = fmtDateKey(new Date(Date.now() - 86400000));
+    return {
+        items: [
+            { id: "hab_1", name: "阅读 30 分钟", icon: "book", logs: { [yest]: true } },
+            { id: "hab_2", name: "运动出汗", icon: "run", logs: {} },
+            { id: "hab_3", name: "晚间复盘", icon: "sparkle", logs: { [yest]: true, [today]: true } }
+        ]
+    };
+}
+
+function normalizeHabits(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) return defaultHabitsData();
+    const items = raw.items.filter((x) => x && x.name).map((x) => {
+        const logs = {};
+        if (x.logs && typeof x.logs === "object") {
+            Object.keys(x.logs).forEach((k) => { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && x.logs[k]) logs[k] = true; });
+        }
+        return {
+            id: String(x.id || uid("hab")),
+            name: String(x.name || "").trim().slice(0, 32),
+            icon: String(x.icon || "sparkle").trim().slice(0, 16) || "sparkle",
+            logs
+        };
+    });
+    return { items };
+}
+
+function currentWeekDays(nowDate) {
+    const now = nowDate || new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const dow = (todayMid.getDay() + 6) % 7; // 0=Mon .. 6=Sun
+    const mon = new Date(todayMid.getTime() - dow * 86400000);
+    const labels = ["一", "二", "三", "四", "五", "六", "日"];
+    const todayKey = fmtDateKey(todayMid);
+    return labels.map((label, i) => {
+        const d = new Date(mon.getTime() + i * 86400000);
+        const key = fmtDateKey(d);
+        return { label, key, isToday: key === todayKey, isFuture: d > todayMid };
+    });
+}
+
+function calcHabitStreak(logs, nowDate) {
+    if (!logs) return 0;
+    const now = nowDate || new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let cur = new Date(todayMid);
+    if (!logs[fmtDateKey(cur)]) cur = new Date(cur.getTime() - 86400000);
+    let streak = 0;
+    while (logs[fmtDateKey(cur)] && streak < 3650) {
+        streak += 1;
+        cur = new Date(cur.getTime() - 86400000);
+    }
+    return streak;
+}
+
+function defaultCountdownsData() {
+    const now = new Date();
+    const nextYear = `${now.getFullYear() + 1}-01-01`;
+    const payDay = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-15`;
+    return {
+        items: [
+            { id: "cd_newyear", title: "新年倒计时", date: nextYear, repeat: "yearly", pinned: true, note: "新的一年" },
+            { id: "cd_payday", title: "发薪日", date: payDay, repeat: "monthly", pinned: false, note: "" }
+        ]
+    };
+}
+
+function normalizeCountdowns(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) return defaultCountdownsData();
+    const today = fmtDateKey(new Date());
+    const items = raw.items.filter((x) => x && x.title).map((x) => ({
+        id: String(x.id || uid("cd")),
+        title: String(x.title || "").trim().slice(0, 36),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(x.date || "")) ? String(x.date) : today,
+        repeat: ["none", "yearly", "monthly"].includes(x.repeat) ? x.repeat : "none",
+        pinned: !!x.pinned,
+        note: String(x.note || "").trim().slice(0, 80)
+    }));
+    return { items };
+}
+
+function calcCountdownMeta(item, nowDate) {
+    const now = nowDate || new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const base = parseYMD(item.date) || todayMid;
+    let target = new Date(base);
+    let spanDays = 30;
+    if (item.repeat === "yearly") {
+        const yDay = (yr) => Math.min(base.getDate(), new Date(yr, base.getMonth() + 1, 0).getDate());
+        target = new Date(todayMid.getFullYear(), base.getMonth(), yDay(todayMid.getFullYear()));
+        if (target < todayMid) target = new Date(todayMid.getFullYear() + 1, base.getMonth(), yDay(todayMid.getFullYear() + 1));
+        spanDays = 365;
+    } else if (item.repeat === "monthly") {
+        const day = base.getDate();
+        const maxThis = new Date(todayMid.getFullYear(), todayMid.getMonth() + 1, 0).getDate();
+        target = new Date(todayMid.getFullYear(), todayMid.getMonth(), Math.min(day, maxThis));
+        if (target < todayMid) {
+            const nextM = new Date(todayMid.getFullYear(), todayMid.getMonth() + 1, 1);
+            const maxNext = new Date(nextM.getFullYear(), nextM.getMonth() + 1, 0).getDate();
+            target = new Date(nextM.getFullYear(), nextM.getMonth(), Math.min(day, maxNext));
+        }
+        spanDays = 30;
+    }
+    const diff = Math.round((target - todayMid) / 86400000);
+    const pct = diff > 0 ? Math.max(4, Math.min(96, Math.round(((spanDays - Math.min(diff, spanDays)) / spanDays) * 100))) : 100;
+    const repeatLabel = item.repeat === "yearly" ? "每年" : (item.repeat === "monthly" ? "每月" : "");
+    return { targetKey: fmtDateKey(target), diff, pct, repeatLabel };
+}
+
 function normalizeSubs(raw) {
     if (!raw || typeof raw !== "object" || (!raw.initialized && !Array.isArray(raw.items))) {
         return defaultSubsData();
@@ -1373,7 +1826,7 @@ function subOccurrencesInMonth(sub, year, monthIdx) {
         const start = new Date(sy, sm - 1, sd);
         const monthStart = new Date(year, monthIdx, 1);
         const monthEnd = new Date(year, monthIdx, daysInMonth);
-        const diffDays = Math.floor((monthStart - start) / 86400000);
+        const diffDays = Math.round((monthStart - start) / 86400000);
         const offset = diffDays >= 0 ? (7 - (diffDays % 7)) % 7 : ((-diffDays) % 7);
         for (let d = 1 + offset; d <= daysInMonth; d += 7) {
             const cur = new Date(year, monthIdx, d);
@@ -1773,6 +2226,10 @@ class SwcHomepage extends Plugin {
         try { this.bookmarks = normalizeBookmarks(await this.loadData(BOOKMARKS_FILE)); } catch (e) { this.bookmarks = normalizeBookmarks(null); }
         try { this.weather = normalizeWeather(await this.loadData(WEATHER_FILE)); } catch (e) { this.weather = weatherEmpty(); }
         try { this.subs = normalizeSubs(await this.loadData(SUBS_FILE)); } catch (e) { this.subs = defaultSubsData(); }
+        try { this.templates = normalizeTemplates(await this.loadData(TEMPLATES_FILE)); } catch (e) { this.templates = defaultTemplatesData(); }
+        try { this.assets = normalizeAssets(await this.loadData(ASSETS_FILE)); } catch (e) { this.assets = defaultAssetsData(); }
+        try { this.habits = normalizeHabits(await this.loadData(HABITS_FILE)); } catch (e) { this.habits = defaultHabitsData(); }
+        try { this.countdowns = normalizeCountdowns(await this.loadData(COUNTDOWNS_FILE)); } catch (e) { this.countdowns = defaultCountdownsData(); }
         if (this._firstRun) await this.saveConfigNow();
 
         this.hubs = [];
@@ -1809,6 +2266,9 @@ class SwcHomepage extends Plugin {
             type: DOCK_TYPE,
             init(dock) {
                 plugin.mountTab(dock.element, "dock");
+            },
+            destroy() {
+                if (this.element) plugin.unmountTab(this.element);
             }
         });
         this._bmTabs = new Set();
@@ -1972,6 +2432,18 @@ class SwcHomepage extends Plugin {
     }
     saveSubs() {
         return this.saveData(SUBS_FILE, this.subs).catch(() => { /* ignore */ });
+    }
+    saveTemplates() {
+        return this.saveData(TEMPLATES_FILE, this.templates).catch(() => { /* ignore */ });
+    }
+    saveAssets() {
+        return this.saveData(ASSETS_FILE, this.assets).catch(() => { /* ignore */ });
+    }
+    saveHabits() {
+        return this.saveData(HABITS_FILE, this.habits).catch(() => { /* ignore */ });
+    }
+    saveCountdowns() {
+        return this.saveData(COUNTDOWNS_FILE, this.countdowns).catch(() => { /* ignore */ });
     }
 
     /* 记住文档上次被打开的时间（常用文档里用来提示「多少天没打开」） */
@@ -2469,6 +2941,7 @@ class SwcHomepage extends Plugin {
     }
 
     mountTab(element, viewScope) {
+        this.unmountTab(element);
         element.innerHTML = `<div class="swh-root"><div class="swh-dash is-bare"><div class="swh-center"><div class="swh-loading">${ICON.logo}<span>正在整理你的主页…</span></div></div></div></div>`;
         const hub = new Hub(this, element, viewScope);
         this.hubs.push(hub);
@@ -2914,7 +3387,7 @@ class Hub {
                 return;
             }
             const draft = t && (t.dataset && (t.dataset.draft === "note" || t.dataset.draft === "note-page"));
-            if (draft && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
+            if (draft && !e.isComposing && e.keyCode !== 229 && e.key === "Enter" && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 this.addNote();
                 return;
@@ -2934,7 +3407,7 @@ class Hub {
                 this.saveTodoEdit();
                 return;
             }
-            if (t && t.dataset && t.dataset.noteEdit !== undefined && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
+            if (t && t.dataset && t.dataset.noteEdit !== undefined && !e.isComposing && e.keyCode !== 229 && e.key === "Enter" && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 this.saveNoteEdit();
                 return;
@@ -3031,8 +3504,14 @@ class Hub {
         };
         this._onDragStart = (e) => this.onDragStart(e);
         this._onDragOver = (e) => this.onDragOver(e);
+        this._onDragLeave = (e) => this.onDragLeave(e);
         this._onDrop = (e) => this.onDrop(e);
         this._onDragEnd = () => this.clearDrag();
+        this._onDocDragStart = (e) => this.captureExternalDragStart(e);
+        this._onDocDragEnd = () => {
+            this._extDragDocs = null;
+            if (!this._drag && this.el) this.clearDropMarks(this.el);
+        };
         this._onKey = (e) => this._onKeydown(e);
 
         this._onImgErr = (e) => {
@@ -3045,9 +3524,12 @@ class Hub {
         this.el.addEventListener("change", this._onChange);
         this.el.addEventListener("keydown", this._onKey);
         this.el.addEventListener("dragstart", this._onDragStart);
-        this.el.addEventListener("dragover", this._onDragOver);
-        this.el.addEventListener("drop", this._onDrop);
+        this.el.addEventListener("dragover", this._onDragOver, true);
+        this.el.addEventListener("dragleave", this._onDragLeave, true);
+        this.el.addEventListener("drop", this._onDrop, true);
         this.el.addEventListener("dragend", this._onDragEnd);
+        document.addEventListener("dragstart", this._onDocDragStart, true);
+        document.addEventListener("dragend", this._onDocDragEnd, true);
         this.el.addEventListener("contextmenu", this._onCtxMenu);
         document.addEventListener("click", this._onDocClick, true);
         document.addEventListener("keydown", this._onDocKey, true);
@@ -3110,9 +3592,12 @@ class Hub {
         this.el.removeEventListener("change", this._onChange);
         this.el.removeEventListener("keydown", this._onKey);
         this.el.removeEventListener("dragstart", this._onDragStart);
-        this.el.removeEventListener("dragover", this._onDragOver);
-        this.el.removeEventListener("drop", this._onDrop);
+        this.el.removeEventListener("dragover", this._onDragOver, true);
+        if (this._onDragLeave) this.el.removeEventListener("dragleave", this._onDragLeave, true);
+        this.el.removeEventListener("drop", this._onDrop, true);
         this.el.removeEventListener("dragend", this._onDragEnd);
+        if (this._onDocDragStart) document.removeEventListener("dragstart", this._onDocDragStart, true);
+        if (this._onDocDragEnd) document.removeEventListener("dragend", this._onDocDragEnd, true);
         this.el.removeEventListener("contextmenu", this._onCtxMenu);
         document.removeEventListener("click", this._onDocClick, true);
         document.removeEventListener("keydown", this._onDocKey, true);
@@ -3209,8 +3694,8 @@ class Hub {
 
     go(page) {
         if (!page) return;
-        if (page === "subscriptions" && this.plugin.cardLocked("subscriptions")) {
-            this.openLicense("subscriptions");
+        if ((page === "subscriptions" || page === "assets") && this.plugin.cardLocked(page)) {
+            this.openLicense(page);
             return;
         }
         this.page = page;
@@ -4073,7 +4558,7 @@ class Hub {
         const hidden = cfg.hiddenNav || [];
         const items = [{ key: "home", label: NAV_META.home.label }];
         order.forEach((k) => {
-            if (!hidden.includes(k) && !(k === "subscriptions" && this.plugin.cardLocked("subscriptions"))) items.push({ key: k, label: NAV_META[k].label });
+            if (!hidden.includes(k) && !((k === "subscriptions" || k === "assets") && this.plugin.cardLocked(k))) items.push({ key: k, label: NAV_META[k].label });
         });
         items.push({ key: "settings", label: NAV_META.settings.label });
         return items;
@@ -4106,6 +4591,9 @@ class Hub {
         } else if (this.page === "subscriptions") {
             title = "订阅管理";
             sub = this.subsSubText();
+        } else if (this.page === "assets") {
+            title = "我的装备";
+            sub = this.assetsSubText();
         } else if (this.page === "settings") {
             title = "设置";
             sub = this.viewScope === "dock" ? "外观、天气与卡片偏好，改完自动保存" : "外观、卡片与记录偏好，改完自动保存";
@@ -4127,6 +4615,10 @@ class Hub {
         if (this.page === "subscriptions") {
             if (this.plugin.cardLocked("subscriptions")) { this.page = "home"; return this.homeHTML(); }
             return this.subsPageHTML();
+        }
+        if (this.page === "assets") {
+            if (this.plugin.cardLocked("assets")) { this.page = "home"; return this.homeHTML(); }
+            return this.assetsPageHTML();
         }
         if (this.page === "settings") return this.settingsHTML();
         return this.homeHTML();
@@ -4151,7 +4643,10 @@ class Hub {
             bookmarks: () => this.cardBookmarksHTML(),
             reader: () => this.cardReaderHTML(),
             gallery: () => this.cardGalleryHTML(),
-            subscriptions: () => this.cardSubscriptionsHTML()
+            subscriptions: () => this.cardSubscriptionsHTML(),
+            templates: () => this.cardTemplatesHTML(),
+            assets: () => this.cardAssetsHTML(),
+            habits: () => this.cardHabitsHTML()
         };
         const order = cardState.cardOrder;
         const wide = cfg.wideCards || [];
@@ -4169,6 +4664,7 @@ class Hub {
                 calendar: () => this.calendarHTML(),
                 usage: () => this.usageHTML(),
                 heatmap: () => this.heatmapHTML(),
+                countdowns: () => this.countdownsHTML(),
                 project: () => this.nodesHTML(),
                 focus: () => this.focusHTML()
             };
@@ -4232,7 +4728,7 @@ class Hub {
 <section class="swh-card" data-card="quick">
     <div class="swh-card__head">
         ${this.gripHTML("quick")}
-        <span class="swh-card__ico">${ICON.pin}</span>
+        <span class="swh-card__ico swh-card__ico--tip" data-tip="支持从左侧文档树直接拖入固定" aria-label="支持从左侧文档树直接拖入固定">${ICON.pin}</span>
         <div class="swh-card__titles"><span class="swh-card__title">常用文档</span><span class="swh-card__sub">${items.length ? `${items.length} 篇文档${q.groups.length ? ` · ${q.groups.length} 个分组` : ""}` : "把常用文档固定在这里"}</span></div>
         <div class="swh-card__ops">${(this._quickGroups || []).length > 1 ? `<div class="swh-qseg" role="tablist" aria-label="切换常用文档分组">${this._quickGroups.map((g) => `<button type="button" class="${g.id === this._quickGroupActive ? "is-on" : ""}" role="tab" aria-selected="${g.id === this._quickGroupActive ? "true" : "false"}" data-act="quick-group-tab" data-group="${esc(g.id)}" title="${esc(g.name)}">${esc(g.name)}</button>`).join("")}</div>` : ""}<button type="button" class="swh-btn swh-btn--mini" data-act="quick-add">${ICON.plus}<span>添加</span></button></div>
     </div>
@@ -4395,7 +4891,7 @@ class Hub {
             return `<div class="swh-note swh-note--editing" data-id="${esc(n.id)}">
     <textarea class="swh-note__edit" data-note-edit rows="3" maxlength="2000" placeholder="写点什么…" aria-label="编辑随记">${esc(val)}</textarea>
     <div class="swh-note__meta">
-        <span class="swh-note__edithint">${mod} + Enter 保存 · Esc 取消</span>
+        <span class="swh-note__edithint" title="Enter 保存，Shift + Enter 换行">回车保存 · Esc 取消</span>
         <span class="swh-note__editops">
             <button type="button" class="swh-note__op swh-note__op--primary" data-act="note-edit-save">保存</button>
             <button type="button" class="swh-note__op" data-act="note-edit-cancel">取消</button>
@@ -4420,7 +4916,7 @@ class Hub {
     }
 
     notePageListInnerHTML(m) {
-        if (!m.total) return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.note}</span><b>还没有随记</b><span>在上方写下此刻的想法，⌘/Ctrl + Enter 就能记下来</span></div>`;
+        if (!m.total) return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.note}</span><b>还没有随记</b><span>在上方写下此刻的想法，按回车就能记下来</span></div>`;
         if (!m.list.length) {
             if (m.q) return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.search}</span><b>没有匹配的随记</b><span>换个关键词，或切回「全部」</span></div>`;
             return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.pin}</span><b>还没有置顶随记</b><span>点随记右下角的图钉，把常用的想法固定在最上面</span></div>`;
@@ -4460,7 +4956,7 @@ class Hub {
     <div class="swh-notecompose">
         <textarea data-draft="note" rows="2" placeholder="记下此刻的想法…">${esc(this.draftNote || "")}</textarea>
         <div class="swh-notecompose__foot">
-            <span class="swh-notecompose__hint">${esc(isMac() ? "⌘" : "Ctrl")} + Enter 保存</span>
+            <span class="swh-notecompose__hint" title="Enter 保存，Shift + Enter 换行">回车保存</span>
             <button type="button" class="swh-btn swh-btn--primary swh-btn--sm" data-act="note-add">记录</button>
         </div>
     </div>
@@ -4534,7 +5030,7 @@ class Hub {
         else msg = "先挑最重要的一件开始，别急着铺开。";
         const tip = `今日进度：已完成 ${done} / ${total} · 重要 ${imp} · 顺延 ${over} · 明天 ${tomorrowOpen}｜${msg}`;
         return `<span class="swh-tododash" title="${esc(tip)}" aria-label="${esc(tip)}">
-    <span class="swh-tododash__ring" style="--p:${pct}"><b>${pct}%</b></span>
+    <span class="swh-tododash__ring" style="--p:${pct}"><b>${pct}</b></span>
 </span>`;
     }
 
@@ -5388,6 +5884,685 @@ class Hub {
 </div>`, "swh-modal__box--sm", "subinfo");
     }
 
+    /* ---------------- 快捷模板启动器 ---------------- */
+
+    templatesData() {
+        if (!this.plugin.templates || !Array.isArray(this.plugin.templates.items)) {
+            this.plugin.templates = defaultTemplatesData();
+        }
+        return this.plugin.templates;
+    }
+
+    cardTemplatesHTML() {
+        const items = this.templatesData().items || [];
+        const nbs = this.plugin.notebooks || [];
+        const nbName = (box) => {
+            if (!box) return "默认笔记本";
+            const f = nbs.find((n) => n.id === box);
+            return f ? f.name : "默认笔记本";
+        };
+        const body = items.length
+            ? `<div class="swh-tplgrid">${items.map((it) => `
+<div class="swh-tplpill" data-act="tpl-run" data-id="${esc(it.id)}" role="button" tabindex="0" title="点击按模板新建文档 · ${esc(nbName(it.box))}${it.path ? ` (${esc(it.path)})` : ""}">
+    <span class="swh-tplpill__ico">${renderMiniIcon(it.icon, "bolt")}</span>
+    <span class="swh-tplpill__tx">
+        <b>${esc(it.name)}</b>
+        <em>${esc(it.tplPath ? "思源模板" : nbName(it.box))}</em>
+    </span>
+    <button type="button" class="swh-tplpill__edit" data-act="tpl-edit" data-id="${esc(it.id)}" title="编辑模板" aria-label="编辑模板">${ICON.edit}</button>
+</div>`).join("")}</div>`
+            : `<div class="swh-emptybox">
+                <div class="swh-emptybox__tx"><b>还没有快捷模板</b><span>把会议纪要、周报或读书笔记做成一键入口</span></div>
+                <button type="button" class="swh-btn swh-btn--mini" data-act="tpl-add">${ICON.plus}<span>新建模板</span></button>
+            </div>`;
+        return `
+<section class="swh-card" data-card="templates">
+    <div class="swh-card__head">
+        ${this.gripHTML("templates")}
+        <span class="swh-card__ico">${ICON.zap}</span>
+        <div class="swh-card__titles"><span class="swh-card__title">快捷模板</span><span class="swh-card__sub">${items.length ? `${items.length} 个一键启动器` : "一键新建常用文档"}</span></div>
+        <div class="swh-card__ops"><button type="button" class="swh-btn swh-btn--mini" data-act="tpl-add">${ICON.plus}<span>添加</span></button></div>
+    </div>
+    ${body}
+</section>`;
+    }
+
+    async runTemplate(id) {
+        const it = (this.templatesData().items || []).find((x) => x.id === id);
+        if (!it) return;
+        const nbs = this.plugin.notebooks || [];
+        let box = it.box && nbs.some((n) => n.id === it.box) ? it.box : "";
+        if (!box) {
+            const pref = this.plugin.config && this.plugin.config.diaryNotebook;
+            if (pref && nbs.some((n) => n.id === pref)) box = pref;
+            else if (nbs.length) box = nbs[0].id;
+        }
+        if (!box) {
+            showMessage("未找到可用笔记本，请先在思源中打开至少一个笔记本", 2800, "error");
+            return;
+        }
+        const now = new Date();
+        let docPath = renderTemplatePlaceholders(it.path || `/{YYYY-MM-DD} ${it.name}`, now).trim();
+        if (!docPath.startsWith("/")) docPath = "/" + docPath;
+        const md = it.tplPath ? "" : renderTemplatePlaceholders(it.content || "", now);
+        try {
+            const newId = await post("/api/filetree/createDocWithMd", { notebook: box, path: docPath, markdown: md });
+            if (!newId || typeof newId !== "string") {
+                showMessage("创建文档失败", 2600, "error");
+                return;
+            }
+            if (it.tplPath) {
+                try {
+                    const rendered = await post("/api/template/render", { id: newId, path: it.tplPath });
+                    const content = rendered && rendered.content ? String(rendered.content) : "";
+                    if (content) {
+                        await post("/api/block/prependBlock", { dataType: "dom", data: content, parentID: newId });
+                    }
+                } catch (err) { /* ignore render error, still open doc */ }
+            }
+            showMessage(`已创建「${docPath.split("/").pop() || it.name}」`, 2000, "info");
+            if (!this.detached) this.plugin.openDoc(newId);
+        } catch (err) {
+            showMessage("创建文档失败：" + ((err && err.message) || err), 3200, "error");
+        }
+    }
+
+    async openTemplateModal(id) {
+        const data = this.templatesData();
+        const editing = !!id;
+        const existing = editing ? (data.items || []).find((x) => x.id === id) : null;
+        if (editing && !existing) return;
+        const draft = existing
+            ? Object.assign({}, existing)
+            : { id: uid("tpl"), name: "", icon: "bolt", box: "", path: "/{YYYY-MM-DD} 新建文档", tplPath: "", content: "" };
+        this._tplDraft = { id: draft.id, editing };
+
+        let syTemplates = [];
+        try {
+            const res = await post("/api/search/searchTemplate", { k: "" });
+            if (res && Array.isArray(res.blocks)) {
+                syTemplates = res.blocks.map((b) => String(b.path || "")).filter(Boolean);
+            }
+        } catch (e) { /* ignore */ }
+        if (!syTemplates.length) {
+            try {
+                const files = await post("/api/file/readDir", { path: "/data/templates" });
+                if (Array.isArray(files)) {
+                    syTemplates = files.filter((f) => f && !f.isDir && /\.md$/i.test(f.name)).map((f) => "/data/templates/" + f.name);
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        if (this.detached) return;
+        const nbs = this.plugin.notebooks || [];
+        const nbOpts = [`<option value="">自动选择笔记本</option>`].concat(
+            nbs.map((n) => `<option value="${esc(n.id)}"${draft.box === n.id ? " selected" : ""}>${esc(n.name)}</option>`)
+        ).join("");
+        const tplOpts = [`<option value="">使用下方自定义 Markdown</option>`].concat(
+            syTemplates.map((p) => {
+                const label = p.split(/[\\/]/).pop() || p;
+                return `<option value="${esc(p)}"${draft.tplPath === p ? " selected" : ""}>${esc(label)}</option>`;
+            })
+        ).join("");
+
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">${editing ? "编辑快捷模板" : "新建快捷模板"}</div>
+        <div class="swh-modal__sub">路径与正文支持 {YYYY-MM-DD}、{MM月DD日}、{HH:mm} 占位符</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-cform">
+    <label class="swh-cform__field"><span>按钮名称</span><input type="text" data-tpl-f="name" value="${esc(draft.name)}" maxlength="32" placeholder="如：会议纪要、周报"></label>
+    <div class="swh-cform__field"><span>选择图标</span>${miniIconPickerHTML(draft.icon, "tpl-icon", 'data-tpl-f="icon"')}</div>
+    <div class="swh-cform__row2">
+        <label class="swh-cform__field"><span>目标笔记本</span><select data-tpl-f="box">${nbOpts}</select></label>
+        <label class="swh-cform__field"><span>文档路径</span><input type="text" data-tpl-f="path" value="${esc(draft.path)}" placeholder="/会议纪要/{YYYY-MM-DD} 会议"></label>
+    </div>
+    <label class="swh-cform__field"><span>思源模板（可选）</span><select data-tpl-f="tplPath">${tplOpts}</select></label>
+    <label class="swh-cform__field"><span>自定义 Markdown 正文（未选思源模板时生效）</span><textarea rows="5" data-tpl-f="content" placeholder="# {YYYY-MM-DD} 标题&#10;&#10;- ">${esc(draft.content)}</textarea></label>
+</div>
+<div class="swh-modal__foot">
+    ${editing ? `<button type="button" class="swh-btn swh-btn--ghost swh-cform__del" data-act="tpl-del" data-id="${esc(draft.id)}">删除</button>` : `<span class="swh-modal__hint">点击卡片胶囊即可一键新建</span>`}
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="tpl-save">保存</button>
+    </div>
+</div>`, "swh-modal__box--md", "tpl");
+    }
+
+    saveTemplateFromModal() {
+        const box = this.modalEl;
+        if (!box || !this._tplDraft) return;
+        const val = (k) => {
+            const el = box.querySelector(`[data-tpl-f="${k}"]`);
+            return el ? String(el.value || "") : "";
+        };
+        const name = val("name").trim();
+        if (!name) { showMessage("请填写模板名称", 2000, "error"); return; }
+        const item = {
+            id: this._tplDraft.id,
+            name: name.slice(0, 32),
+            icon: val("icon").trim().slice(0, 16) || "bolt",
+            box: val("box").trim(),
+            path: val("path").trim() || `/{YYYY-MM-DD} ${name}`,
+            tplPath: val("tplPath").trim(),
+            content: val("content")
+        };
+        const data = this.templatesData();
+        const idx = data.items.findIndex((x) => x.id === item.id);
+        if (idx >= 0) data.items[idx] = item;
+        else data.items.push(item);
+        this.plugin.saveTemplates();
+        this.closeModal();
+        this.render();
+        showMessage(this._tplDraft.editing ? "模板已更新" : "模板已添加", 1800, "info");
+    }
+
+    deleteTemplate(id) {
+        const data = this.templatesData();
+        data.items = (data.items || []).filter((x) => x.id !== id);
+        this.plugin.saveTemplates();
+        this.closeModal();
+        this.render();
+        showMessage("已删除模板", 1800, "info");
+    }
+
+    /* ---------------- 我的装备 / 资产折旧（Pro） ---------------- */
+
+    assetsData() {
+        if (!this.plugin.assets || !Array.isArray(this.plugin.assets.items)) {
+            this.plugin.assets = defaultAssetsData();
+        }
+        return this.plugin.assets;
+    }
+
+    assetsSummary() {
+        const items = this.assetsData().items || [];
+        const active = items.filter((x) => x.status === "active");
+        let totalVal = 0, totalDaily = 0, warnCount = 0;
+        active.forEach((it) => {
+            const m = calcAssetMeta(it);
+            totalVal += Number(it.price) || 0;
+            totalDaily += m.daily;
+            if (m.warrantyLeft !== null && m.warrantyLeft >= 0 && m.warrantyLeft <= 30) warnCount += 1;
+        });
+        return { totalCount: items.length, activeCount: active.length, totalVal, totalDaily, warnCount };
+    }
+
+    assetsSubText() {
+        const s = this.assetsSummary();
+        return `在役 ${s.activeCount} 件 · 总值 ${fmtMoneyCNY(s.totalVal)} · 日均 ¥${s.totalDaily.toFixed(1)}/天`;
+    }
+
+    cardAssetsHTML() {
+        const items = this.assetsData().items || [];
+        const s = this.assetsSummary();
+        const activeList = items.filter((x) => x.status === "active").map((it) => ({ it, m: calcAssetMeta(it) }))
+            .sort((a, b) => b.m.daily - a.m.daily);
+        const shown = activeList.slice(0, 6);
+        const summaryHTML = items.length ? `
+<div class="swh-assetsum">
+    <div class="swh-assetsum__stats">
+        <div class="swh-assetsum__item"><span>在役总值</span><b>${esc(fmtMoneyCNY(s.totalVal))}</b></div>
+        <div class="swh-assetsum__item"><span>合计日均</span><b>¥${s.totalDaily.toFixed(1)}<i>/天</i></b></div>
+    </div>
+    ${s.warnCount ? `<div class="swh-assetsum__warn">● ${s.warnCount} 件临近过保</div>` : ""}
+</div>` : "";
+        const R = 22;
+        const C = +(2 * Math.PI * R).toFixed(2);
+        const body = shown.length
+            ? `${summaryHTML}<div class="swh-assetgrid">${shown.map(({ it, m }) => {
+                const wWarn = m.warrantyLeft !== null && m.warrantyLeft >= 0 && m.warrantyLeft <= 30;
+                const pct = Math.min(100, Math.round((m.days / 365) * 100));
+                const offset = +(C * (1 - pct / 100)).toFixed(2);
+                const ringCls = wWarn ? "is-warn" : (pct >= 100 ? "is-ok" : "");
+                const dailyStr = m.daily < 10 ? m.daily.toFixed(2) : m.daily.toFixed(1);
+                const tip = `${it.name} · 购于 ${it.buyDate} · 原价 ¥${it.price}${wWarn ? ` · 保修剩 ${m.warrantyLeft} 天` : ""}`;
+                return `<div class="swh-assetwidget" data-act="asset-edit" data-id="${esc(it.id)}" role="button" tabindex="0" title="${esc(tip)}">
+    <div class="swh-assetwidget__ring">
+        <svg class="swh-assetwidget__svg" viewBox="0 0 52 52" aria-hidden="true">
+            <circle class="swh-assetwidget__track" cx="26" cy="26" r="${R}"></circle>
+            <circle class="swh-assetwidget__val ${ringCls}" cx="26" cy="26" r="${R}" stroke-dasharray="${C}" stroke-dashoffset="${offset}"></circle>
+        </svg>
+        <span class="swh-assetwidget__ico">${m.cat.icon}</span>
+    </div>
+    <div class="swh-assetwidget__name">${esc(it.name)}</div>
+    <div class="swh-assetwidget__foot"><span>${m.days}天</span><span>·</span><b>¥${dailyStr}/天</b></div>
+</div>`;
+            }).join("")}</div><div class="swh-assetlegend"><span>圆环基准：服役满 1 年</span><div class="swh-assetlegend__dots"><span><i class="is-ok"></i>已满一年</span><span><i class="is-warn"></i>30天内过保</span></div></div>`
+            : `<div class="swh-emptybox">
+                <div class="swh-emptybox__tx"><b>还没有记录装备</b><span>记录电脑、手机、家电等购入价与日期，自动算日均成本</span></div>
+                <button type="button" class="swh-btn swh-btn--mini" data-act="asset-add">${ICON.plus}<span>添加装备</span></button>
+            </div>`;
+        return `
+<section class="swh-card" data-card="assets">
+    <div class="swh-card__head">
+        ${this.gripHTML("assets")}
+        <span class="swh-card__ico">${ICON.box}</span>
+        <div class="swh-card__titles"><span class="swh-card__title">我的装备</span><span class="swh-card__sub">${s.activeCount ? `在役 ${s.activeCount} 件 · ¥${s.totalDaily.toFixed(1)}/天` : "记录硬件与日均折旧"}</span></div>
+        <div class="swh-card__ops">
+            <button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="asset-open-page">全部</button>
+            <button type="button" class="swh-btn swh-btn--mini" data-act="asset-add">${ICON.plus}<span>添加</span></button>
+        </div>
+    </div>
+    ${body}
+</section>`;
+    }
+
+    assetsPageHTML() {
+        const st = this.ui.assets || (this.ui.assets = { filter: "all", sort: "daily" });
+        const items = this.assetsData().items || [];
+        const s = this.assetsSummary();
+        const filtered = items.filter((it) => st.filter === "all" || it.status === st.filter)
+            .map((it) => ({ it, m: calcAssetMeta(it) }));
+        if (st.sort === "price") filtered.sort((a, b) => b.it.price - a.it.price);
+        else if (st.sort === "date") filtered.sort((a, b) => b.it.buyDate.localeCompare(a.it.buyDate));
+        else filtered.sort((a, b) => b.m.daily - a.m.daily);
+
+        const filters = [
+            { k: "all", l: `全部 ${items.length}` },
+            { k: "active", l: `服役中 ${items.filter((x) => x.status === "active").length}` },
+            { k: "sold", l: `已出闲置 ${items.filter((x) => x.status === "sold").length}` },
+            { k: "retired", l: `已退役 ${items.filter((x) => x.status === "retired").length}` }
+        ];
+        const sortLabel = st.sort === "price" ? "按购入价" : (st.sort === "date" ? "按购入日" : "按日均成本");
+        const statusText = { active: "服役中", sold: "已出闲置", retired: "已退役" };
+
+        const rows = filtered.length ? filtered.map(({ it, m }) => {
+            const wBadge = m.warrantyLeft === null ? ""
+                : (m.warrantyLeft < 0 ? `<span class="swh-assetrow__tag is-mute">已过保</span>`
+                    : (m.warrantyLeft <= 30 ? `<span class="swh-assetrow__tag is-warn">保修剩 ${m.warrantyLeft} 天</span>`
+                        : `<span class="swh-assetrow__tag">保修至 ${esc(m.warrantyEnd)}</span>`));
+            return `<div class="swh-assetrow${it.status !== "active" ? " is-inactive" : ""}" data-act="asset-edit" data-id="${esc(it.id)}" role="button" tabindex="0">
+    <span class="swh-assetrow__ico">${m.cat.icon}</span>
+    <div class="swh-assetrow__main">
+        <div class="swh-assetrow__title"><b>${esc(it.name)}</b><span class="swh-assetrow__cat">${esc(m.cat.label)}</span>${it.status !== "active" ? `<span class="swh-assetrow__tag is-mute">${statusText[it.status]}</span>` : ""}${wBadge}</div>
+        <div class="swh-assetrow__sub">购于 ${esc(it.buyDate)} · 服役 ${m.days} 天 · 购入 ¥${it.price}${it.status === "sold" ? ` · 回血 ¥${it.resalePrice}（净花 ¥${m.netCost}）` : ""}${it.note ? ` · ${esc(it.note)}` : ""}</div>
+    </div>
+    <div class="swh-assetrow__right">
+        <b class="swh-assetrow__daily">¥${m.daily < 10 ? m.daily.toFixed(2) : m.daily.toFixed(1)}<i>/天</i></b>
+        <span class="swh-assetrow__price">净成本 ${esc(fmtMoneyCNY(m.netCost))}</span>
+    </div>
+</div>`;
+        }).join("") : `<div class="swh-emptybox"><div class="swh-emptybox__tx"><b>当前筛选下没有装备</b><span>点击右上角添加你的第一件装备</span></div></div>`;
+
+        return `<div class="swh-assetpage">
+    <div class="swh-assetkpis">
+        <div class="swh-assetkpi"><span>在役总值</span><b>${esc(fmtMoneyCNY(s.totalVal))}</b></div>
+        <div class="swh-assetkpi"><span>日均总折旧</span><b>¥${s.totalDaily.toFixed(1)}<i>/天</i></b></div>
+        <div class="swh-assetkpi"><span>在役件数</span><b>${s.activeCount}<i> / ${s.totalCount}</i></b></div>
+        <div class="swh-assetkpi"><span>保修临期</span><b>${s.warnCount}<i> 件</i></b></div>
+    </div>
+    <div class="swh-assetbar">
+        <div class="swh-assetbar__tabs">${filters.map((f) => `<button type="button" class="${st.filter === f.k ? "is-on" : ""}" data-act="asset-filter" data-val="${f.k}">${f.l}</button>`).join("")}</div>
+        <div class="swh-assetbar__ops">
+            <button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="asset-sort">${sortLabel}</button>
+            <button type="button" class="swh-btn swh-btn--mini swh-btn--primary" data-act="asset-add">${ICON.plus}<span>添加装备</span></button>
+        </div>
+    </div>
+    <div class="swh-assetlist">${rows}</div>
+</div>`;
+    }
+
+    openAssetModal(id) {
+        const data = this.assetsData();
+        const editing = !!id;
+        const existing = editing ? (data.items || []).find((x) => x.id === id) : null;
+        if (editing && !existing) return;
+        const today = fmtDateKey(new Date());
+        const draft = existing
+            ? Object.assign({}, existing)
+            : { id: uid("ast"), name: "", category: "laptop", price: "", buyDate: today, warrantyMonths: 12, status: "active", resalePrice: "", endDate: "", note: "" };
+        this._assetDraft = { id: draft.id, editing, category: draft.category, status: draft.status };
+
+        const catBtns = ASSET_CATEGORIES.map((c) => `<button type="button" class="swh-cform__chip${draft.category === c.key ? " is-on" : ""}" data-act="asset-cat" data-val="${c.key}">${c.icon} ${c.label}</button>`).join("");
+        const stBtns = [{ k: "active", l: "服役中" }, { k: "sold", l: "已出闲置" }, { k: "retired", l: "已退役" }]
+            .map((s) => `<button type="button" class="swh-cform__chip${draft.status === s.k ? " is-on" : ""}" data-act="asset-status" data-val="${s.k}">${s.l}</button>`).join("");
+
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">${editing ? "编辑装备" : "添加装备"}</div>
+        <div class="swh-modal__sub">自动计算服役天数、日均折旧成本与保修到期</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-cform">
+    <div class="swh-cform__field"><span>分类</span><div class="swh-cform__chips">${catBtns}</div></div>
+    <div class="swh-cform__row2">
+        <label class="swh-cform__field"><span>装备名称</span><input type="text" data-ast-f="name" value="${esc(draft.name)}" maxlength="48" placeholder="如：MacBook Pro M4"></label>
+        <label class="swh-cform__field"><span>购入价格（元）</span><input type="number" step="0.01" min="0" data-ast-f="price" value="${esc(draft.price)}" placeholder="如：12999"></label>
+    </div>
+    <div class="swh-cform__row2">
+        <label class="swh-cform__field"><span>购入日期</span><input type="date" data-ast-f="buyDate" value="${esc(draft.buyDate)}"></label>
+        <label class="swh-cform__field"><span>保修期（月，0 表示无）</span><input type="number" min="0" max="240" data-ast-f="warrantyMonths" value="${esc(draft.warrantyMonths)}"></label>
+    </div>
+    <div class="swh-cform__field"><span>当前状态</span><div class="swh-cform__chips">${stBtns}</div></div>
+    <div class="swh-cform__row2 swh-cform__resale${draft.status === "active" ? " is-hide" : ""}" data-ast-resale>
+        <label class="swh-cform__field"><span>二手回血价（元）</span><input type="number" step="0.01" min="0" data-ast-f="resalePrice" value="${esc(draft.resalePrice || "")}" placeholder="已出闲置时填写"></label>
+        <label class="swh-cform__field"><span>退役 / 售出日期</span><input type="date" data-ast-f="endDate" value="${esc(draft.endDate || today)}"></label>
+    </div>
+    <label class="swh-cform__field"><span>备注（可选）</span><input type="text" data-ast-f="note" value="${esc(draft.note)}" maxlength="120" placeholder="渠道、配置、序列号等"></label>
+</div>
+<div class="swh-modal__foot">
+    ${editing ? `<button type="button" class="swh-btn swh-btn--ghost swh-cform__del" data-act="asset-del" data-id="${esc(draft.id)}">删除</button>` : `<span class="swh-modal__hint">数据保存在本地 assets.json</span>`}
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="asset-save">保存</button>
+    </div>
+</div>`, "swh-modal__box--md", "asset");
+    }
+
+    saveAssetFromModal() {
+        const box = this.modalEl;
+        if (!box || !this._assetDraft) return;
+        const val = (k) => {
+            const el = box.querySelector(`[data-ast-f="${k}"]`);
+            return el ? String(el.value || "").trim() : "";
+        };
+        const name = val("name");
+        if (!name) { showMessage("请填写装备名称", 2000, "error"); return; }
+        const status = this._assetDraft.status || "active";
+        const item = {
+            id: this._assetDraft.id,
+            name: name.slice(0, 48),
+            category: this._assetDraft.category || "other",
+            price: Math.max(0, Number(val("price")) || 0),
+            buyDate: /^\d{4}-\d{2}-\d{2}$/.test(val("buyDate")) ? val("buyDate") : fmtDateKey(new Date()),
+            warrantyMonths: Math.max(0, Math.min(240, Number(val("warrantyMonths")) || 0)),
+            status,
+            resalePrice: status === "sold" ? Math.max(0, Number(val("resalePrice")) || 0) : 0,
+            endDate: status !== "active" && /^\d{4}-\d{2}-\d{2}$/.test(val("endDate")) ? val("endDate") : "",
+            note: val("note").slice(0, 120)
+        };
+        const data = this.assetsData();
+        const idx = data.items.findIndex((x) => x.id === item.id);
+        if (idx >= 0) data.items[idx] = item;
+        else data.items.unshift(item);
+        this.plugin.saveAssets();
+        this.closeModal();
+        this.render();
+        showMessage(this._assetDraft.editing ? "装备已更新" : "装备已添加", 1800, "info");
+    }
+
+    deleteAsset(id) {
+        const data = this.assetsData();
+        data.items = (data.items || []).filter((x) => x.id !== id);
+        this.plugin.saveAssets();
+        this.closeModal();
+        this.render();
+        showMessage("已删除装备", 1800, "info");
+    }
+
+    /* ---------------- 习惯打卡（Pro） ---------------- */
+
+    habitsData() {
+        if (!this.plugin.habits || !Array.isArray(this.plugin.habits.items)) {
+            this.plugin.habits = defaultHabitsData();
+        }
+        return this.plugin.habits;
+    }
+
+    cardHabitsHTML() {
+        const items = this.habitsData().items || [];
+        const week = currentWeekDays();
+        const todayKey = fmtDateKey(new Date());
+        const doneToday = items.filter((it) => it.logs && it.logs[todayKey]).length;
+        const body = items.length ? `
+<div class="swh-habitlist">
+    <div class="swh-habithead">
+        <span>习惯</span>
+        <div class="swh-habithead__days">${week.map((d) => `<i class="${d.isToday ? "is-today" : ""}">${d.label}</i>`).join("")}</div>
+    </div>
+    ${items.map((it) => {
+        const streak = calcHabitStreak(it.logs);
+        const todayDone = !!(it.logs && it.logs[todayKey]);
+        return `<div class="swh-habitrow${todayDone ? " is-today-done" : ""}">
+        <div class="swh-habitrow__info" data-act="habit-edit" data-id="${esc(it.id)}" role="button" tabindex="0" title="点击编辑或删除习惯">
+            <span class="swh-habitrow__ico">${renderMiniIcon(it.icon, "sparkle")}</span>
+            <div class="swh-habitrow__tx">
+                <b>${esc(it.name)}</b>
+                <span>${streak ? `连续 ${streak} 天` : "今天开始"}</span>
+            </div>
+        </div>
+        <div class="swh-habitrow__dots">${week.map((d) => {
+            const on = !!(it.logs && it.logs[d.key]);
+            return `<button type="button" class="swh-hdot${on ? " is-on" : ""}${d.isToday ? " is-today" : ""}${d.isFuture ? " is-future" : ""}" data-act="habit-toggle" data-id="${esc(it.id)}" data-date="${d.key}" title="${d.key}（周${d.label}）${on ? " · 已打卡" : " · 点击打卡"}" aria-label="${esc(it.name)} ${d.key}"${d.isFuture ? " disabled" : ""}>${on ? ICON.check : ""}</button>`;
+        }).join("")}</div>
+    </div>`;
+    }).join("")}
+</div>`
+            : `<div class="swh-emptybox">
+                <div class="swh-emptybox__tx"><b>还没有习惯</b><span>建几个每日小习惯，点亮圆点记录坚持</span></div>
+                <button type="button" class="swh-btn swh-btn--mini" data-act="habit-add">${ICON.plus}<span>添加习惯</span></button>
+            </div>`;
+        return `
+<section class="swh-card" data-card="habits">
+    <div class="swh-card__head">
+        ${this.gripHTML("habits")}
+        <span class="swh-card__ico">${ICON.flame}</span>
+        <div class="swh-card__titles"><span class="swh-card__title">习惯打卡</span><span class="swh-card__sub">${items.length ? `今日已完成 ${doneToday}/${items.length}` : "每日微习惯与本周打卡"}</span></div>
+        <div class="swh-card__ops"><button type="button" class="swh-btn swh-btn--mini" data-act="habit-add">${ICON.plus}<span>添加</span></button></div>
+    </div>
+    ${body}
+</section>`;
+    }
+
+    toggleHabitDay(id, dateKey) {
+        const it = (this.habitsData().items || []).find((x) => x.id === id);
+        if (!it || !dateKey) return;
+        it.logs = it.logs || {};
+        if (it.logs[dateKey]) delete it.logs[dateKey];
+        else it.logs[dateKey] = true;
+        this.plugin.saveHabits();
+        this.render();
+    }
+
+    openHabitModal(id) {
+        const data = this.habitsData();
+        const editing = !!id;
+        const existing = editing ? (data.items || []).find((x) => x.id === id) : null;
+        if (editing && !existing) return;
+        const draft = existing ? Object.assign({}, existing) : { id: uid("hab"), name: "", icon: "sparkle", logs: {} };
+        this._habitDraft = { id: draft.id, editing };
+        const presets = HABIT_PRESETS.map((p) => `<button type="button" class="swh-cform__chip" data-act="habit-preset" data-name="${esc(p.name)}" data-icon="${esc(p.icon)}"><span class="swh-chip-ico">${renderMiniIcon(p.icon, "sparkle")}</span><span>${esc(p.name)}</span></button>`).join("");
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">${editing ? "编辑习惯" : "添加习惯"}</div>
+        <div class="swh-modal__sub">选个常见预设或自定义每日微习惯</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-cform">
+    ${editing ? "" : `<div class="swh-cform__field"><span>常用预设</span><div class="swh-cform__chips">${presets}</div></div>`}
+    <label class="swh-cform__field"><span>习惯名称</span><input type="text" data-hab-f="name" value="${esc(draft.name)}" maxlength="32" placeholder="如：阅读 30 分钟"></label>
+    <div class="swh-cform__field"><span>选择图标</span>${miniIconPickerHTML(draft.icon, "habit-icon", 'data-hab-f="icon"')}</div>
+</div>
+<div class="swh-modal__foot">
+    ${editing ? `<button type="button" class="swh-btn swh-btn--ghost swh-cform__del" data-act="habit-del" data-id="${esc(draft.id)}">删除</button>` : `<span class="swh-modal__hint">点击本周圆点即可打卡或补签</span>`}
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="habit-save">保存</button>
+    </div>
+</div>`, "swh-modal__box--sm", "habit");
+    }
+
+    saveHabitFromModal() {
+        const box = this.modalEl;
+        if (!box || !this._habitDraft) return;
+        const val = (k) => {
+            const el = box.querySelector(`[data-hab-f="${k}"]`);
+            return el ? String(el.value || "").trim() : "";
+        };
+        const name = val("name");
+        if (!name) { showMessage("请填写习惯名称", 2000, "error"); return; }
+        const data = this.habitsData();
+        const existing = data.items.find((x) => x.id === this._habitDraft.id);
+        const item = {
+            id: this._habitDraft.id,
+            name: name.slice(0, 32),
+            icon: val("icon").slice(0, 16) || "sparkle",
+            logs: existing && existing.logs ? existing.logs : {}
+        };
+        const idx = data.items.findIndex((x) => x.id === item.id);
+        if (idx >= 0) data.items[idx] = item;
+        else data.items.push(item);
+        this.plugin.saveHabits();
+        this.closeModal();
+        this.render();
+        showMessage(this._habitDraft.editing ? "习惯已更新" : "习惯已添加", 1800, "info");
+    }
+
+    deleteHabit(id) {
+        const data = this.habitsData();
+        data.items = (data.items || []).filter((x) => x.id !== id);
+        this.plugin.saveHabits();
+        this.closeModal();
+        this.render();
+        showMessage("已删除习惯", 1800, "info");
+    }
+
+    /* ---------------- 倒数日 / 重要节点（右侧栏） ---------------- */
+
+    countdownsData() {
+        if (!this.plugin.countdowns || !Array.isArray(this.plugin.countdowns.items)) {
+            this.plugin.countdowns = defaultCountdownsData();
+        }
+        return this.plugin.countdowns;
+    }
+
+    countdownsHTML() {
+        const items = (this.countdownsData().items || []).map((it) => ({ it, m: calcCountdownMeta(it) }));
+        items.sort((a, b) => {
+            if (a.it.pinned !== b.it.pinned) return a.it.pinned ? -1 : 1;
+            const aUp = a.m.diff >= 0, bUp = b.m.diff >= 0;
+            if (aUp !== bUp) return aUp ? -1 : 1;
+            return aUp ? (a.m.diff - b.m.diff) : (b.m.diff - a.m.diff);
+        });
+        const head = `
+    <div class="swh-rhead">
+        ${this.gripHTML("countdowns")}
+        <span class="swh-rhead__ico">${ICON.hourglass}</span>
+        <b class="swh-rhead__title">倒数日</b>
+        <span class="swh-rhead__sub">${items.length ? `${items.length} 个节点` : "重要日子"}</span>
+        <div class="swh-rhead__pills"><button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="cd-add" title="添加倒数日" aria-label="添加倒数日">${ICON.plus}</button></div>
+    </div>`;
+        if (!items.length) {
+            return `<section class="swh-rcard" data-card="countdowns">${head}<div class="swh-cdempty" data-act="cd-add" role="button" tabindex="0">点击 ＋ 添加考试、发薪日、纪念日</div></section>`;
+        }
+        const top = items[0];
+        const rest = items.slice(1, 5);
+        const topLabel = top.m.diff === 0 ? "就是今天" : (top.m.diff > 0 ? "还有" : "已过");
+        const topNum = top.m.diff === 0 ? "TODAY" : String(Math.abs(top.m.diff));
+        const topUnit = top.m.diff === 0 ? "" : "天";
+        const restHTML = rest.length ? `<div class="swh-cdlist">${rest.map(({ it, m }) => {
+            const val = m.diff === 0 ? "今天" : (m.diff > 0 ? `${m.diff} 天` : `已过 ${Math.abs(m.diff)} 天`);
+            return `<div class="swh-cdrow" data-act="cd-edit" data-id="${esc(it.id)}" role="button" tabindex="0" title="${esc(it.title)} · ${esc(m.targetKey)}${it.note ? ` · ${esc(it.note)}` : ""}">
+        <span class="swh-cdrow__title">${esc(it.title)}${m.repeatLabel ? `<i>${m.repeatLabel}</i>` : ""}</span>
+        <span class="swh-cdrow__date">${esc(m.targetKey.slice(5))}</span>
+        <b class="swh-cdrow__num${m.diff === 0 ? " is-today" : (m.diff < 0 ? " is-past" : "")}">${val}</b>
+    </div>`;
+        }).join("")}</div>` : "";
+        return `
+<section class="swh-rcard" data-card="countdowns">
+    ${head}
+    <div class="swh-cdspot" data-act="cd-edit" data-id="${esc(top.it.id)}" role="button" tabindex="0" title="点击编辑或置顶切换">
+        <div class="swh-cdspot__top">
+            <div class="swh-cdspot__tx">
+                <b>${esc(top.it.title)}</b>
+                <span>${esc(top.m.targetKey)}${top.m.repeatLabel ? ` · ${top.m.repeatLabel}` : ""}${top.it.note ? ` · ${esc(top.it.note)}` : ""}</span>
+            </div>
+            <div class="swh-cdspot__days${top.m.diff < 0 ? " is-past" : ""}">
+                <em>${topLabel}</em>
+                <strong>${topNum}${topUnit ? `<i>${topUnit}</i>` : ""}</strong>
+            </div>
+        </div>
+        ${top.m.diff >= 0 ? `<div class="swh-cdspot__bar"><i style="width:${top.m.pct}%"></i></div>` : ""}
+    </div>
+    ${restHTML}
+</section>`;
+    }
+
+    openCountdownModal(id) {
+        const data = this.countdownsData();
+        const editing = !!id;
+        const existing = editing ? (data.items || []).find((x) => x.id === id) : null;
+        if (editing && !existing) return;
+        const today = fmtDateKey(new Date());
+        const draft = existing
+            ? Object.assign({}, existing)
+            : { id: uid("cd"), title: "", date: today, repeat: "none", pinned: !(data.items && data.items.length), note: "" };
+        this._cdDraft = { id: draft.id, editing, repeat: draft.repeat, pinned: !!draft.pinned };
+        const repBtns = [{ k: "none", l: "不重复" }, { k: "yearly", l: "每年循环" }, { k: "monthly", l: "每月循环" }]
+            .map((r) => `<button type="button" class="swh-cform__chip${draft.repeat === r.k ? " is-on" : ""}" data-act="cd-repeat" data-val="${r.k}">${r.l}</button>`).join("");
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">${editing ? "编辑倒数日" : "添加倒数日"}</div>
+        <div class="swh-modal__sub">未来日期自动倒数，过去日期自动正数纪念</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-cform">
+    <div class="swh-cform__row2">
+        <label class="swh-cform__field"><span>事件名称</span><input type="text" data-cd-f="title" value="${esc(draft.title)}" maxlength="36" placeholder="如：发薪日、考试、旅行"></label>
+        <label class="swh-cform__field"><span>目标日期</span><input type="date" data-cd-f="date" value="${esc(draft.date)}"></label>
+    </div>
+    <div class="swh-cform__field"><span>循环周期</span><div class="swh-cform__chips">${repBtns}</div></div>
+    <label class="swh-cform__check"><input type="checkbox" data-cd-f="pinned"${draft.pinned ? " checked" : ""}><span>置顶为焦点倒数日</span></label>
+    <label class="swh-cform__field"><span>备注（可选）</span><input type="text" data-cd-f="note" value="${esc(draft.note)}" maxlength="80" placeholder="简短说明"></label>
+</div>
+<div class="swh-modal__foot">
+    ${editing ? `<button type="button" class="swh-btn swh-btn--ghost swh-cform__del" data-act="cd-del" data-id="${esc(draft.id)}">删除</button>` : `<span class="swh-modal__hint">支持按年/按月自动滚到下一周期</span>`}
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="cd-save">保存</button>
+    </div>
+</div>`, "swh-modal__box--sm", "cd");
+    }
+
+    saveCountdownFromModal() {
+        const box = this.modalEl;
+        if (!box || !this._cdDraft) return;
+        const val = (k) => {
+            const el = box.querySelector(`[data-cd-f="${k}"]`);
+            return el ? String(el.value || "").trim() : "";
+        };
+        const title = val("title");
+        if (!title) { showMessage("请填写事件名称", 2000, "error"); return; }
+        const pinEl = box.querySelector('[data-cd-f="pinned"]');
+        const pinned = !!(pinEl && pinEl.checked);
+        const item = {
+            id: this._cdDraft.id,
+            title: title.slice(0, 36),
+            date: /^\d{4}-\d{2}-\d{2}$/.test(val("date")) ? val("date") : fmtDateKey(new Date()),
+            repeat: this._cdDraft.repeat || "none",
+            pinned,
+            note: val("note").slice(0, 80)
+        };
+        const data = this.countdownsData();
+        if (pinned) data.items.forEach((x) => { if (x.id !== item.id) x.pinned = false; });
+        const idx = data.items.findIndex((x) => x.id === item.id);
+        if (idx >= 0) data.items[idx] = item;
+        else data.items.push(item);
+        this.plugin.saveCountdowns();
+        this.closeModal();
+        this.render();
+        showMessage(this._cdDraft.editing ? "倒数日已更新" : "倒数日已添加", 1800, "info");
+    }
+
+    deleteCountdown(id) {
+        const data = this.countdownsData();
+        data.items = (data.items || []).filter((x) => x.id !== id);
+        this.plugin.saveCountdowns();
+        this.closeModal();
+        this.render();
+        showMessage("已删除倒数日", 1800, "info");
+    }
+
     /* ---------------- 书房联动卡片 ---------------- */
 
     readerPalette(title) {
@@ -5561,7 +6736,7 @@ class Hub {
     <div class="swh-notecompose swh-notecompose--page">
         <textarea data-draft="note-page" rows="3" maxlength="2000" placeholder="写下此刻的想法、突然想到的点子、待会儿要做的事…">${esc(this.draftNotePage || "")}</textarea>
         <div class="swh-notecompose__foot">
-            <span class="swh-notecompose__hint">${esc(isMac() ? "⌘" : "Ctrl")} + Enter 保存${append ? ` · 同时追加到「${esc(cfg.noteDoc.title)}」` : ""}</span>
+            <span class="swh-notecompose__hint" title="Enter 保存，Shift + Enter 换行">回车保存${append ? ` · 同时追加到「${esc(cfg.noteDoc.title)}」` : ""}</span>
             <span class="swh-notecount" data-notecount>${len}/2000</span>
         </div>
     </div>
@@ -5584,6 +6759,7 @@ class Hub {
             calendar: () => this.calendarHTML(),
             usage: () => this.usageHTML(),
             heatmap: () => this.heatmapHTML(),
+            countdowns: () => this.countdownsHTML(),
             project: () => this.nodesHTML(),
             focus: () => this.focusHTML()
         };
@@ -6070,7 +7246,7 @@ class Hub {
         const navOrder = normalizeOrder(cfg.navOrder, NAV_MID_KEYS);
         const hiddenNav = cfg.hiddenNav || [];
         const navRowHTML = (k, i) => {
-            const locked = k === "subscriptions" && !proInfo;
+            const locked = (k === "subscriptions" || k === "assets") && !proInfo;
             const off = locked || hiddenNav.includes(k);
             return `
 <div class="swh-toggle swh-navrow${off ? " is-off" : ""}${locked ? " is-locked" : ""}" draggable="true" data-drag="nav" data-id="${k}">
@@ -6210,7 +7386,7 @@ class Hub {
             const locked = PRO_CARD_KEYS.includes(c.key) && !proInfo;
             const off = (c.key === "gallery" && galleryOff) || (c.key === "project" && projectOff) || (c.key === "reader" && readerOff);
             const desc = locked
-                ? `${c.desc}（${c.key === "subscriptions" ? "Pro 功能" : "Pro 联动"}，需激活 Pro 后可用）`
+                ? `${c.desc}（${["subscriptions", "assets", "habits"].includes(c.key) ? "Pro 功能" : "Pro 联动"}，需激活 Pro 后可用）`
                 : (off ? `${c.desc}（当前未启用或未下载）` : c.desc);
             return toggle(c.key, c.label, desc, !hidden.includes(c.key) && !off && !locked, locked || off, locked);
         }).join("")}
@@ -6221,7 +7397,7 @@ class Hub {
 ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
     <div class="swh-optscard__head">
         <span class="swh-optscard__ico">${ICON.heartFill}</span>
-        <div class="swh-optscard__titles"><div class="swh-optscard__title">Pro 授权</div><div class="swh-optscard__sub">「订阅管理」「书房」「光影图库」「项目节点」卡片需要激活码；激活后开关与对应页面才会解锁，离线校验、不联网</div></div>
+        <div class="swh-optscard__titles"><div class="swh-optscard__title">Pro 授权</div><div class="swh-optscard__sub">「订阅管理」「我的装备」「习惯打卡」「书房」「光影图库」「项目节点」卡片需要激活码；激活后开关与对应页面才会解锁，离线校验、不联网</div></div>
     </div>
     <div class="swh-procard__row">
         <div class="swh-procard__line">
@@ -6647,8 +7823,8 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
         const pending = PRO_CARD_KEYS.includes(pendingCard) ? pendingCard : "";
         const meta = pending ? CARDS.find((c) => c.key === pending) : null;
         const lead = pending && meta
-            ? `输入激活码解锁「${meta.label}」${pending === "subscriptions" ? "Pro 卡片" : "联动卡片"}；激活后开关会同时打开。`
-            : "输入激活码解锁「订阅管理」「书房」「光影图库」「项目节点」Pro 卡片。";
+            ? `输入激活码解锁「${meta.label}」${["subscriptions", "assets", "habits"].includes(pending) ? "Pro 卡片" : "联动卡片"}；激活后开关会同时打开。`
+            : "输入激活码解锁「订阅管理」「我的装备」「习惯打卡」「书房」「光影图库」「项目节点」Pro 卡片。";
         const status = active ? `<div class="swh-license__cur">当前授权：${esc(pro.payload.n)} · ${esc(fmtLicenseExpiry(pro.payload))}</div>` : "";
         const root = this.openModal(`
 <div class="swh-modal__head">
@@ -7016,7 +8192,7 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
         this._capTab = tab === "todo" ? "todo" : "note";
         const root = this.openModal(`
 <div class="swh-modal__head">
-    <div class="swh-modal__titles"><div class="swh-modal__title">快速捕获</div><div class="swh-modal__sub">想到什么先记下来 · ${esc(isMac() ? "⌘⇧N" : "Ctrl Shift N")} 随时呼出，${esc(isMac() ? "⌘" : "Ctrl")} + Enter 保存</div></div>
+    <div class="swh-modal__titles"><div class="swh-modal__title">快速捕获</div><div class="swh-modal__sub">想到什么先记下来 · ${esc(isMac() ? "⌘⇧N" : "Ctrl Shift N")} 随时呼出，回车保存（Shift + Enter 换行）</div></div>
     <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭">${ICON.close}</button>
 </div>
 <div class="swh-cap">
@@ -7031,7 +8207,7 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
         if (ta) {
             ta.addEventListener("input", () => { this._capText = ta.value; });
             ta.addEventListener("keydown", (e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); this.saveCapture(); }
+                if (!e.isComposing && e.keyCode !== 229 && e.key === "Enter" && !e.shiftKey && !e.altKey) { e.preventDefault(); this.saveCapture(); }
             });
             setTimeout(() => ta.focus(), 30);
         }
@@ -7080,7 +8256,7 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
             [`${mod}K`, "聚焦搜索框"],
             [`${mod}⇧N`, "快速捕获：记随记或加待办"],
             [`${mod}1 – ${mod}${this.navItems().length}`, `按顶栏顺序切换页面：${this.navItems().map((it) => it.label).join(" / ")}`],
-            [`${mod}Enter`, "在随记输入框里保存随记"],
+            ["Enter", "在随记或快速捕获里保存（Shift + Enter 换行）"],
             ["Esc", "关闭弹窗 / 下拉 / 右键菜单"],
             ["右键文档", "打开、固定/取消固定、复制文档链接、复制块引用"],
             ["拖动手柄", "常用文档分组与条目可拖动排序"],
@@ -7809,9 +8985,192 @@ ${styleRows}
 
     clearDropMarks(scope, except) {
         const root = scope || this.el;
-        root.querySelectorAll(".is-drop-before, .is-drop-after, .is-dropover").forEach((n) => {
-            if (n !== except) n.classList.remove("is-drop-before", "is-drop-after", "is-dropover");
+        root.querySelectorAll(".is-drop-before, .is-drop-after, .is-dropover, .is-ext-drop").forEach((n) => {
+            if (n !== except) n.classList.remove("is-drop-before", "is-drop-after", "is-dropover", "is-ext-drop");
         });
+    }
+
+    captureExternalDragStart(e) {
+        this._extDragDocs = null;
+        const rawTarget = e && e.target;
+        const el = rawTarget && rawTarget.nodeType === 1 ? rawTarget : (rawTarget && rawTarget.parentElement);
+        if (!el || (this.el && this.el.contains(el))) return;
+        const fileEl = el.closest && el.closest('li[data-type="navigation-file"][data-node-id]');
+        if (!fileEl) return;
+        const docs = [];
+        const seen = new Set();
+        let nodes = [fileEl];
+        if (fileEl.classList.contains("b3-list-item--focus")) {
+            const tree = fileEl.closest(".sy__file") || fileEl.parentElement;
+            const focused = tree ? Array.from(tree.querySelectorAll('li[data-type="navigation-file"].b3-list-item--focus[data-node-id]')) : [];
+            if (focused.length) nodes = focused;
+        }
+        nodes.forEach((n) => {
+            const id = String((n.dataset && n.dataset.nodeId) || "").trim();
+            if (!/^\d{14}-[a-z0-9]{7}$/.test(id) || seen.has(id)) return;
+            seen.add(id);
+            const tx = n.querySelector(".b3-list-item__text");
+            docs.push({ id, title: tx ? String(tx.textContent || "").trim() : "" });
+        });
+        if (docs.length) this._extDragDocs = docs;
+    }
+
+    isExternalDocDrag(e) {
+        if (this._drag) return false;
+        if (this._extDragDocs && this._extDragDocs.length) return true;
+        const dragEl = window.siyuan && window.siyuan.dragElement;
+        if (dragEl && dragEl.nodeType === 1) {
+            const fileEl = dragEl.dataset && dragEl.dataset.type === "navigation-file"
+                ? dragEl
+                : (dragEl.closest && dragEl.closest('li[data-type="navigation-file"]'));
+            if (fileEl && fileEl.dataset && fileEl.dataset.nodeId) return true;
+        }
+        const types = e && e.dataTransfer && e.dataTransfer.types ? Array.from(e.dataTransfer.types) : [];
+        return types.some((t) => {
+            const s = String(t || "").toLowerCase();
+            return s === "application/siyuan-file" || s === "application/siyuan-documents" || s === "application/siyuan";
+        });
+    }
+
+    findQuickDropTarget(target) {
+        const el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+        if (!el || !el.closest) return null;
+        const tab = el.closest('[data-act="quick-group-tab"][data-group]');
+        if (tab && this.el.contains(tab)) {
+            return { el: tab, group: tab.dataset.group || "default" };
+        }
+        const qmGroup = el.closest(".swh-qmgroup[data-group]");
+        if (qmGroup && this.el.contains(qmGroup)) {
+            return { el: qmGroup, group: qmGroup.dataset.group || "default" };
+        }
+        const card = el.closest('.swh-card[data-card="quick"]');
+        if (card && this.el.contains(card)) {
+            const gid = this._quickGroupActive || this.plugin.config.quickGroupActive || "default";
+            return { el: card, group: gid };
+        }
+        return null;
+    }
+
+    extractExternalDragDocs(e) {
+        const docs = [];
+        const seen = new Set();
+        const push = (id, title) => {
+            const cleanId = String(id || "").trim();
+            if (!/^\d{14}-[a-z0-9]{7}$/.test(cleanId) || seen.has(cleanId)) return;
+            seen.add(cleanId);
+            docs.push({ id: cleanId, title: String(title || "").trim() });
+        };
+        if (this._extDragDocs && this._extDragDocs.length) {
+            this._extDragDocs.forEach((d) => push(d.id, d.title));
+        }
+        if (!docs.length) {
+            const dragEl = window.siyuan && window.siyuan.dragElement;
+            if (dragEl && dragEl.nodeType === 1) {
+                const fileEl = dragEl.dataset && dragEl.dataset.type === "navigation-file"
+                    ? dragEl
+                    : (dragEl.closest && dragEl.closest('li[data-type="navigation-file"]'));
+                if (fileEl && fileEl.dataset && fileEl.dataset.nodeId) {
+                    let nodes = [fileEl];
+                    if (fileEl.classList.contains("b3-list-item--focus")) {
+                        const tree = fileEl.closest(".sy__file") || fileEl.parentElement;
+                        const focused = tree ? Array.from(tree.querySelectorAll('li[data-type="navigation-file"].b3-list-item--focus[data-node-id]')) : [];
+                        if (focused.length) nodes = focused;
+                    }
+                    nodes.forEach((n) => {
+                        const tx = n.querySelector(".b3-list-item__text");
+                        push(n.dataset.nodeId, tx ? tx.textContent : "");
+                    });
+                }
+            }
+        }
+        if (!docs.length && e && e.dataTransfer) {
+            const types = Array.from(e.dataTransfer.types || []);
+            const parts = [];
+            types.forEach((t) => {
+                try {
+                    const v = e.dataTransfer.getData(t);
+                    if (v) parts.push(v);
+                } catch (err) { /* ignore */ }
+            });
+            ["application/siyuan-file", "application/siyuan-documents", "application/siyuan", "text/plain"].forEach((t) => {
+                try {
+                    const v = e.dataTransfer.getData(t);
+                    if (v) parts.push(v);
+                } catch (err) { /* ignore */ }
+            });
+            const matches = parts.join(" ").match(/\d{14}-[a-z0-9]{7}/g) || [];
+            matches.forEach((id) => push(id, ""));
+        }
+        return docs;
+    }
+
+    async pinExternalDocs(rawDocs, targetGroup) {
+        if (!rawDocs || !rawDocs.length) return;
+        const q = this.plugin.quick;
+        const gid = targetGroup && q.groups.some((g) => g.id === targetGroup) ? targetGroup : "default";
+        const groupObj = q.groups.find((g) => g.id === gid);
+        const groupName = groupObj ? groupObj.name : "常用文档";
+        const ids = rawDocs.map((d) => d.id);
+        const meta = {};
+        try {
+            const stmt = `select id, content, hpath, box from blocks where id in (${ids.map((id) => "'" + sqlEsc(id) + "'").join(",")}) and type = 'd'`;
+            const rows = await post("/api/query/sql", { stmt });
+            (Array.isArray(rows) ? rows : []).forEach((r) => { if (r && r.id) meta[r.id] = r; });
+        } catch (err) { /* ignore */ }
+        let added = 0, moved = 0, existed = 0, lastTitle = "";
+        rawDocs.forEach((d) => {
+            const m = meta[d.id];
+            if (!m && !d.title) return;
+            const title = (m && m.content) || d.title || "未命名文档";
+            const path = (m && m.hpath) || "";
+            const existing = q.items.find((it) => it.id === d.id);
+            if (existing) {
+                if (existing.group !== gid) {
+                    existing.group = gid;
+                    if (title) existing.title = title;
+                    if (path) existing.path = path;
+                    moved += 1;
+                    lastTitle = title;
+                } else {
+                    existed += 1;
+                    lastTitle = title;
+                }
+            } else {
+                this.pinDoc({ id: d.id, title, path }, gid);
+                added += 1;
+                lastTitle = title;
+            }
+        });
+        if (moved && !added) this.plugin.saveQuick();
+        if (added || moved) {
+            if (this.page === "home") this.plugin.config.quickGroupActive = gid;
+            this.render();
+        }
+        if (added && moved) {
+            showMessage(`已固定 ${added} 篇、移入 ${moved} 篇到「${groupName}」`, 2600, "info");
+        } else if (added === 1) {
+            showMessage(`已固定「${lastTitle}」到${groupObj ? `「${groupName}」` : "常用文档"}`, 2400, "info");
+        } else if (added > 1) {
+            showMessage(`已固定 ${added} 篇文档到${groupObj ? `「${groupName}」` : "常用文档"}`, 2400, "info");
+        } else if (moved === 1) {
+            showMessage(`已将「${lastTitle}」移至「${groupName}」`, 2400, "info");
+        } else if (moved > 1) {
+            showMessage(`已将 ${moved} 篇文档移至「${groupName}」`, 2400, "info");
+        } else if (existed) {
+            showMessage(existed === 1 ? `「${lastTitle}」已在${groupObj ? `「${groupName}」` : "常用文档"}中` : `所选文档已在${groupObj ? `「${groupName}」` : "常用文档"}中`, 2200, "info");
+        }
+    }
+
+    onDragLeave(e) {
+        if (this._drag) return;
+        const related = e.relatedTarget;
+        if (!related || !this.el.contains(related)) {
+            this.clearDropMarks(this.el);
+            return;
+        }
+        if (!this.findQuickDropTarget(related)) {
+            this.clearDropMarks(this.el);
+        }
     }
 
     onDragStart(e) {
@@ -7851,7 +9210,29 @@ ${styleRows}
     }
 
     onDragOver(e) {
-        if (!this._drag) return;
+        if (!this._drag) {
+            if (!this.isExternalDocDrag(e)) return;
+            const hit = this.findQuickDropTarget(e.target);
+            if (!hit) {
+                this.clearDropMarks(this.el);
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+                const allowed = (e.dataTransfer && e.dataTransfer.effectAllowed) || "";
+                if (allowed === "copy" || allowed === "copyLink" || allowed === "copyMove" || allowed === "all") {
+                    e.dataTransfer.dropEffect = "copy";
+                } else {
+                    e.dataTransfer.dropEffect = "move";
+                }
+            } catch (err) { /* ignore */ }
+            const wnd = this.el.closest && this.el.closest(".layout-tab-container");
+            if (wnd) wnd.classList.remove("dragover__center", "dragover__top", "dragover__bottom", "dragover__left", "dragover__right");
+            this.clearDropMarks(this.el, hit.el);
+            hit.el.classList.add("is-ext-drop");
+            return;
+        }
         const drag = this._drag;
         if (drag.kind === "card") {
             const zone = e.target.closest && e.target.closest(".swh-cards, .swh-railcard");
@@ -7915,7 +9296,18 @@ ${styleRows}
     }
 
     onDrop(e) {
-        if (!this._drag) return;
+        if (!this._drag) {
+            if (!this.isExternalDocDrag(e)) return;
+            const hit = this.findQuickDropTarget(e.target);
+            this.clearDropMarks(this.el);
+            if (!hit) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const docs = this.extractExternalDragDocs(e);
+            this._extDragDocs = null;
+            if (docs.length) this.pinExternalDocs(docs, hit.group);
+            return;
+        }
         const drag = this._drag;
         const q = this.plugin.quick;
         const cfg = this.plugin.config;
@@ -8313,6 +9705,134 @@ ${styleRows}
                 break;
             case "sub-add":
                 this.openSubModal(null);
+                break;
+            /* 快捷模板 */
+            case "tpl-run":
+                if (t.dataset.id) this.runTemplate(t.dataset.id);
+                break;
+            case "tpl-add":
+                this.openTemplateModal(null);
+                break;
+            case "tpl-edit":
+                e.stopPropagation();
+                if (t.dataset.id) this.openTemplateModal(t.dataset.id);
+                break;
+            case "tpl-save":
+                this.saveTemplateFromModal();
+                break;
+            case "tpl-del":
+                if (t.dataset.id) this.deleteTemplate(t.dataset.id);
+                break;
+            case "tpl-icon":
+                if (this.modalEl && t.dataset.val) {
+                    const ii = this.modalEl.querySelector('[data-tpl-f="icon"]');
+                    if (ii) ii.value = t.dataset.val;
+                    this.modalEl.querySelectorAll('[data-act="tpl-icon"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === t.dataset.val));
+                }
+                break;
+            /* 我的装备 / 资产折旧 */
+            case "asset-open-page":
+                if (this.plugin.cardLocked("assets")) { this.openLicense("assets"); break; }
+                this.page = "assets";
+                this.render();
+                break;
+            case "asset-add":
+                this.openAssetModal(null);
+                break;
+            case "asset-edit":
+                if (t.dataset.id) this.openAssetModal(t.dataset.id);
+                break;
+            case "asset-cat":
+                if (this._assetDraft && t.dataset.val) {
+                    this._assetDraft.category = t.dataset.val;
+                    if (this.modalEl) {
+                        this.modalEl.querySelectorAll('[data-act="asset-cat"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === t.dataset.val));
+                    }
+                }
+                break;
+            case "asset-status":
+                if (this._assetDraft && t.dataset.val) {
+                    this._assetDraft.status = t.dataset.val;
+                    if (this.modalEl) {
+                        this.modalEl.querySelectorAll('[data-act="asset-status"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === t.dataset.val));
+                        const rs = this.modalEl.querySelector("[data-ast-resale]");
+                        if (rs) rs.classList.toggle("is-hide", t.dataset.val === "active");
+                    }
+                }
+                break;
+            case "asset-save":
+                this.saveAssetFromModal();
+                break;
+            case "asset-del":
+                if (t.dataset.id) this.deleteAsset(t.dataset.id);
+                break;
+            case "asset-filter": {
+                const st = this.ui.assets || (this.ui.assets = { filter: "all", sort: "daily" });
+                st.filter = t.dataset.val || "all";
+                this.render();
+                break;
+            }
+            case "asset-sort": {
+                const st = this.ui.assets || (this.ui.assets = { filter: "all", sort: "daily" });
+                const order = ["daily", "price", "date"];
+                st.sort = order[(order.indexOf(st.sort) + 1) % order.length];
+                this.render();
+                break;
+            }
+            /* 习惯打卡 */
+            case "habit-add":
+                this.openHabitModal(null);
+                break;
+            case "habit-edit":
+                if (t.dataset.id) this.openHabitModal(t.dataset.id);
+                break;
+            case "habit-toggle":
+                if (t.dataset.id && t.dataset.date) this.toggleHabitDay(t.dataset.id, t.dataset.date);
+                break;
+            case "habit-icon":
+                if (this.modalEl && t.dataset.val) {
+                    const ii = this.modalEl.querySelector('[data-hab-f="icon"]');
+                    if (ii) ii.value = t.dataset.val;
+                    this.modalEl.querySelectorAll('[data-act="habit-icon"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === t.dataset.val));
+                }
+                break;
+            case "habit-preset":
+                if (this.modalEl) {
+                    const ni = this.modalEl.querySelector('[data-hab-f="name"]');
+                    const ii = this.modalEl.querySelector('[data-hab-f="icon"]');
+                    if (ni && t.dataset.name) ni.value = t.dataset.name;
+                    if (ii && t.dataset.icon) {
+                        ii.value = t.dataset.icon;
+                        this.modalEl.querySelectorAll('[data-act="habit-icon"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === t.dataset.icon));
+                    }
+                }
+                break;
+            case "habit-save":
+                this.saveHabitFromModal();
+                break;
+            case "habit-del":
+                if (t.dataset.id) this.deleteHabit(t.dataset.id);
+                break;
+            /* 倒数日 */
+            case "cd-add":
+                this.openCountdownModal(null);
+                break;
+            case "cd-edit":
+                if (t.dataset.id) this.openCountdownModal(t.dataset.id);
+                break;
+            case "cd-repeat":
+                if (this._cdDraft && t.dataset.val) {
+                    this._cdDraft.repeat = t.dataset.val;
+                    if (this.modalEl) {
+                        this.modalEl.querySelectorAll('[data-act="cd-repeat"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === t.dataset.val));
+                    }
+                }
+                break;
+            case "cd-save":
+                this.saveCountdownFromModal();
+                break;
+            case "cd-del":
+                if (t.dataset.id) this.deleteCountdown(t.dataset.id);
                 break;
             case "sub-edit":
                 if (t.dataset.id) this.openSubModal(t.dataset.id);
@@ -8735,7 +10255,7 @@ ${styleRows}
                 p.saveConfigNow();
                 this.render();
                 if (scope === "pro") {
-                    if (!p.isPro()) showMessage("书房、光影图库与项目节点需激活 Pro 后显示", 2600);
+                    if (!p.isPro()) showMessage("Pro 卡片需激活 Pro 后显示", 2600);
                     else showMessage("Pro 卡片已全部显示", 1800);
                 } else {
                     showMessage("常规卡片已全部显示", 1800);
@@ -8765,8 +10285,8 @@ ${styleRows}
             case "toggle-nav": {
                 const key = t.dataset.nav;
                 if (!NAV_MID_KEYS.includes(key)) break;
-                if (key === "subscriptions" && p.cardLocked("subscriptions")) {
-                    this.openLicense("subscriptions");
+                if ((key === "subscriptions" || key === "assets") && p.cardLocked(key)) {
+                    this.openLicense(key);
                     break;
                 }
                 const hidden = cfg.hiddenNav || (cfg.hiddenNav = []);

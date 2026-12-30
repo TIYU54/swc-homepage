@@ -2,7 +2,7 @@
   "name": "swc-homepage",
   "author": "失焦",
   "url": "https://github.com/TIYU54/swc-homepage",
-  "version": "1.5.11",
+  "version": "1.5.12",
   "minAppVersion": "3.0.0",
   "backends": [
     "all"
