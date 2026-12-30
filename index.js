@@ -12,6 +12,8 @@ const siyuan = require("siyuan");
 const { Plugin, openTab, fetchSyncPost, Setting, getFrontend } = siyuan;
 
 const TAB_TYPE = "swh-tab";
+const DOCK_TYPE = "swh-dock";
+const BM_TAB_PREFIX = "bm-";
 const CONFIG_FILE = "config.json";
 const QUICK_FILE = "quick.json";
 const NOTES_FILE = "notes.json";
@@ -19,8 +21,13 @@ const USAGE_FILE = "usage.json";
 const TODOS_FILE = "todos.json";
 const SEEN_FILE = "seen.json";
 const FOCUS_FILE = "focus.json";
+const BOOKMARKS_FILE = "bookmarks.json";
+const WEATHER_FILE = "weather.json";
+const SUBS_FILE = "subscriptions.json";
+const WEATHER_DEFAULT_CITY = "成都";
+const WEATHER_TTL = 30 * 60 * 1000;
 const PLUGIN_TITLE = "个人主页";
-const VERSION = "1.1.87"; // 与 plugin.json 的 version 保持一致
+const VERSION = "1.5.11"; // 与 plugin.json 的 version 保持一致
 
 /* ------------------------------------------------------------------ *
  * 常量
@@ -35,16 +42,20 @@ const CARDS = [
     { key: "notes", label: "随手记", desc: "随手记下的想法，保存在本地" },
     { key: "todos", label: "待办清单", desc: "今天要做的事：勾选即完成，没做完的可移到明天" },
     { key: "spaces", label: "常去笔记本", desc: "近 30 天写得最多的笔记本，点开看最近的文档" },
+    { key: "bookmarks", label: "网页书签", desc: "常用网站快捷入口，点一下在思源内打开；可添加、编辑和自定义图标" },
+    { key: "reader", label: "书房", desc: "联动书房：书籍封面排成拱形书廊，自动循环滑动；点击书封直接打开阅读；需启用或下载书房插件" },
+    { key: "weather", label: "天气", desc: "右栏天气卡片：当前天气与未来 3 天预报；在设置里改城市，数据来自 Open-Meteo" },
     { key: "calendar", label: "日历", desc: "右栏月历：有文档的日期带圆点，点开可看当天文档或新建日记" },
     { key: "usage", label: "今日统计", desc: "笔记总数、今日写作字数与今日使用时长" },
     { key: "project", label: "项目节点", desc: "联动项目管家：逾期与 7 日内到期的节点，可直接勾选完成；需启用或下载项目管家插件" },
     { key: "heatmap", label: "写作热力图", desc: "右栏近 12 周每日写作字数，点格子看当天文档或新建日记" },
     { key: "focus", label: "专注计时", desc: "右栏正计时或 25 分钟番茄钟，自动累计今日专注时长" },
-    { key: "gallery", label: "光影图库", desc: "联动光影图库：最近照片墙，点开看大图或进入图库；需启用或下载光影图库插件" }
+    { key: "gallery", label: "光影图库", desc: "联动光影图库：最近照片墙，点开看大图或进入图库；需启用或下载光影图库插件" },
+    { key: "subscriptions", label: "订阅管理", desc: "螺旋日历式订阅管理：顶部本月剩余待付、日历展示扣费日与应用图标、下方即将扣费清单" }
 ];
 
-/* Pro 收费功能：这两个联动卡片需要激活码才能开启和显示 */
-const PRO_CARD_KEYS = ["project", "gallery"];
+/* Pro 收费功能：联动卡片需要激活码才能开启和显示 */
+const PRO_CARD_KEYS = ["project", "gallery", "reader", "subscriptions"];
 /* Ed25519 公钥（可公开，对应 swc-license/public-key.txt；私钥不随插件分发） */
 const PRO_PUBKEY_B64 = "jmeVRq1I4Ckq7nSoGEJgsHB8-LDK2oBlGCJqKZ8-V1c";
 const PRO_CODE_PREFIX = "SWC1";
@@ -58,6 +69,19 @@ const GALLERY_TAB_ID = "swc-gallery" + "swc-gallery-tab";
 const GALLERY_PETALS_PATH = "/data/storage/petal/petals.json"; // 光影图库注册的自定义页签 id：插件名 + 页签类型
 const galleryEmpty = () => ({ photos: [], total: 0, albums: 0, favs: 0, albumNames: [], exists: false, pluginOn: true });
 const nodesEmpty = () => ({ items: [], overdue: 0, soon: 0, docs: 0, pluginOn: true });
+/* 书房（swc-reader）联动：书籍数据、统计、封面访问前缀与页签 id，与书房插件保持一致 */
+const READER_BOOKS_PATH = "/data/storage/petal/swc-reader/books.json";
+const READER_STATS_PATH = "/data/storage/petal/swc-reader/stats.json";
+const READER_MARKS_PATH = "/data/storage/petal/swc-reader/marks.json";
+const READER_URL_PREFIX = "/public/swc-reader";
+const READER_TAB_ID = "swc-reader" + "swc-reader-tab";
+const READER_HL_COLORS = { yellow: "#f2bf3f", green: "#5fc084", blue: "#5c9ce8", pink: "#ec7aa4", purple: "#a58ae4" };
+const READER_COVER_PALETTES = [
+    ["#4b55c8", "#8d96f0"], ["#0f766e", "#3fb8a8"], ["#b45309", "#f0a94c"],
+    ["#be185d", "#f085b0"], ["#166534", "#4fbb7a"], ["#6d28d9", "#a78bfa"],
+    ["#0e7490", "#4fb3d4"], ["#7c4a2d", "#c48b62"], ["#334155", "#7b8ba6"], ["#9d174d", "#e07b9d"]
+];
+const readerEmpty = () => ({ books: [], ideas: [], total: 0, reading: 0, finished: 0, todayMin: 0, ideaTotal: 0, markTotal: 0, exists: false, pluginOn: true });
 /* 图库卡片图片展示风格 */
 const GALLERY_STYLES = [
     { key: "collage", label: "拼贴", desc: "一大四小拼贴画报，最多 5 张" },
@@ -70,6 +94,7 @@ const GALLERY_STYLE_KEYS = GALLERY_STYLES.map((s) => s.key);
 
 /* 皮肤（与项目管家同一套配色，面板结构不变，只换强调色与浅色底） */
 const SKINS = [
+    { key: "mono", name: "黑白", color: "#111112" },
     { key: "indigo", name: "靛紫", color: "#4b55c8" },
     { key: "teal", name: "青绿", color: "#0d9488" },
     { key: "ocean", name: "海蓝", color: "#0284c7" },
@@ -94,7 +119,7 @@ const THEME_MODES = [
 ];
 
 /* 前 6 个原始主题色固定不可删；其余内置皮肤与自定义皮肤可删（与项目管家一致） */
-const FIXED_SKIN_KEYS = ["indigo", "teal", "ocean", "amber", "rose", "slate"];
+const FIXED_SKIN_KEYS = ["mono", "indigo", "teal", "ocean", "amber", "rose", "slate"];
 const isFixedSkin = (key) => FIXED_SKIN_KEYS.indexOf(key) !== -1;
 const SYSTEM_SKIN_KEY = "system";
 const isLockedSkin = (key) => isFixedSkin(key) || key === SYSTEM_SKIN_KEY;
@@ -331,8 +356,19 @@ const skinsHTML = (cfg) => allSkinsOf(cfg).map((s) => `<span class="swh-skin-ite
 const FOCUS_POMO = 25; // 番茄钟时长（分钟）
 
 /* 主页卡片分区与默认顺序（可拖动排序，存 config.cardOrder / railOrder） */
-const CARD_KEYS = ["quick", "recent", "notes", "todos", "spaces", "gallery"];
-const RAIL_KEYS = ["calendar", "usage", "heatmap", "project", "focus"];
+const CARD_KEYS = ["quick", "recent", "notes", "todos", "spaces", "bookmarks", "subscriptions", "reader", "gallery"];
+const RAIL_KEYS = ["weather", "calendar", "usage", "heatmap", "project", "focus"];
+/* 顶栏导航可自定义的中间页面（总览固定首位、设置固定末位） */
+const NAV_MID_KEYS = ["quick", "notes", "todos", "bookmarks", "subscriptions"];
+const NAV_META = {
+    home: { label: "总览", desc: "今日总览与主页卡片" },
+    quick: { label: "常用文档", desc: "自定义分组与置顶文档" },
+    notes: { label: "随手记", desc: "所有随手记与追加设置" },
+    todos: { label: "今日待办", desc: "待办增删、今天与明天安排" },
+    bookmarks: { label: "网页书签", desc: "书签分组、置顶与访问统计" },
+    subscriptions: { label: "订阅管理", desc: "螺旋日历、月度汇总与全部订阅" },
+    settings: { label: "设置", desc: "外观、导航、卡片与数据" }
+};
 
 function normalizeOrder(list, keys) {
     const src = Array.isArray(list) ? list : [];
@@ -341,12 +377,6 @@ function normalizeOrder(list, keys) {
     keys.forEach((k) => { if (!out.includes(k)) out.push(k); });
     return out;
 }
-
-const LAYOUTS = [
-    { key: "cozy", label: "舒适" },
-    { key: "compact", label: "紧凑" },
-    { key: "minimal", label: "极简" }
-];
 
 const AMBIENCES = [
     { key: "theme", label: "主题光" },
@@ -361,6 +391,7 @@ const PETS = [
     { key: "dog", label: "小狗" },
     { key: "owl", label: "猫头鹰" },
     { key: "tree", label: "小树" },
+    { key: "weather", label: "天气宠物" },
     { key: "none", label: "不显示" }
 ];
 
@@ -441,6 +472,278 @@ const isMac = () => {
     try { return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || ""); } catch (e) { return true; }
 };
 const kbdText = () => (isMac() ? "⌘K" : "Ctrl K");
+
+/* ------------------------------------------------------------------ *
+ * 天气（Open-Meteo 免费接口，无需密钥；本地缓存 30 分钟）
+ * ------------------------------------------------------------------ */
+
+const WEATHER_CODES = {
+    0: ["晴", "clear"],
+    1: ["晴间多云", "partly"],
+    2: ["多云", "partly"],
+    3: ["阴", "cloud"],
+    45: ["有雾", "fog"],
+    48: ["雾凇", "fog"],
+    51: ["小毛毛雨", "drizzle"],
+    53: ["毛毛雨", "drizzle"],
+    55: ["大毛毛雨", "drizzle"],
+    56: ["冻毛毛雨", "drizzle"],
+    57: ["强冻毛毛雨", "drizzle"],
+    61: ["小雨", "rain"],
+    63: ["中雨", "rain"],
+    65: ["大雨", "rain"],
+    66: ["冻雨", "rain"],
+    67: ["强冻雨", "rain"],
+    71: ["小雪", "snow"],
+    73: ["中雪", "snow"],
+    75: ["大雪", "snow"],
+    77: ["米雪", "snow"],
+    80: ["阵雨", "rain"],
+    81: ["中阵雨", "rain"],
+    82: ["强阵雨", "rain"],
+    85: ["阵雪", "snow"],
+    86: ["强阵雪", "snow"],
+    95: ["雷阵雨", "storm"],
+    96: ["雷阵雨伴冰雹", "storm"],
+    99: ["强雷阵雨伴冰雹", "storm"]
+};
+
+const weatherEmpty = () => ({ city: "", place: "", region: "", geoSource: "", lat: null, lon: null, current: null, daily: [], updatedAt: 0, error: "", loading: false });
+
+function weatherLabel(code, isDay = true) {
+    const hit = WEATHER_CODES[Number(code)];
+    if (!hit) return "多云";
+    if (Number(code) === 0 && !isDay) return "晴朗";
+    return hit[0];
+}
+
+function weatherKind(code) {
+    const hit = WEATHER_CODES[Number(code)];
+    return hit ? hit[1] : "cloud";
+}
+
+const numOrNull = (v) => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+};
+
+/* 天气请求超时保护：避免接口慢时一直停在「更新中」 */
+async function wxFetch(url, ms = 9000) {
+    const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, ms) : null;
+    try {
+        return await fetch(url, ctl ? { cache: "no-store", signal: ctl.signal } : { cache: "no-store" });
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+function normalizeWeather(raw) {
+    const w = weatherEmpty();
+    if (!raw || typeof raw !== "object") return w;
+    w.city = String(raw.city || "").slice(0, 24);
+    w.place = String(raw.place || raw.city || "").slice(0, 40);
+    w.region = String(raw.region || "").slice(0, 60);
+    w.geoSource = String(raw.geoSource || "").slice(0, 16);
+    w.lat = numOrNull(raw.lat);
+    w.lon = numOrNull(raw.lon);
+    if (raw.current && typeof raw.current === "object") {
+        const temp = numOrNull(raw.current.temp);
+        if (temp !== null) {
+            w.current = {
+                temp: Math.round(temp),
+                feels: numOrNull(raw.current.feels) === null ? null : Math.round(Number(raw.current.feels)),
+                humidity: numOrNull(raw.current.humidity) === null ? null : Math.round(Number(raw.current.humidity)),
+                wind: numOrNull(raw.current.wind) === null ? null : Math.round(Number(raw.current.wind)),
+                code: Math.round(numOrNull(raw.current.code) ?? 0),
+                isDay: raw.current.isDay !== false
+            };
+        }
+    }
+    if (Array.isArray(raw.daily)) {
+        w.daily = raw.daily.map((d) => {
+            if (!d || typeof d !== "object") return null;
+            const mx = numOrNull(d.max);
+            const mn = numOrNull(d.min);
+            if (mx === null || mn === null) return null;
+            return {
+                date: String(d.date || ""),
+                code: Math.round(numOrNull(d.code) ?? 0),
+                max: Math.round(mx),
+                min: Math.round(mn),
+                pop: numOrNull(d.pop) === null ? null : Math.round(Number(d.pop))
+            };
+        }).filter(Boolean).slice(0, 4);
+    }
+    w.updatedAt = Number(raw.updatedAt) || 0;
+    w.error = String(raw.error || "").slice(0, 120);
+    w.loading = false;
+    return w;
+}
+
+/* 天气图标：48 视窗、主题色描边 + 淡填充，外框 font-size 控制大小 */
+function weatherIcon(code, isDay, size = 40, cls = "swh-wxglyph") {
+    const kind = weatherKind(code);
+    const line = `fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"`;
+    let art = "";
+    const sunArt = (cx, cy, r, inner, outer, rays = 8) => {
+        let s = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="2.4"/>`;
+        for (let i = 0; i < rays; i++) {
+            const a = (Math.PI * 2 * i) / rays;
+            const x1 = (cx + Math.cos(a) * (r + inner)).toFixed(1);
+            const y1 = (cy + Math.sin(a) * (r + inner)).toFixed(1);
+            const x2 = (cx + Math.cos(a) * (r + outer)).toFixed(1);
+            const y2 = (cy + Math.sin(a) * (r + outer)).toFixed(1);
+            s += `<path d="M${x1} ${y1}L${x2} ${y2}" ${line}/>`;
+        }
+        return s;
+    };
+    const moonArt = (cx, cy, r) => {
+        const n = (v) => Math.round(v * 10) / 10;
+        const spark = (x, y, k) => `<path d="M${n(x)} ${n(y - k)}Q${n(x)} ${n(y)} ${n(x + k)} ${n(y)}Q${n(x)} ${n(y)} ${n(x)} ${n(y + k)}Q${n(x)} ${n(y)} ${n(x - k)} ${n(y)}Q${n(x)} ${n(y)} ${n(x)} ${n(y - k)}Z" fill="currentColor"/>`;
+        const inner = r * 0.667;
+        return `<path d="M${n(cx)} ${n(cy - r)}a${n(inner)} ${n(inner)} 0 0 0 ${n(r)} ${n(r)}a${n(r)} ${n(r)} 0 1 1 ${n(-r)} ${n(-r)}z" fill="currentColor" fill-opacity=".26" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>` +
+            spark(cx + r * 0.86, cy - r * 0.74, r * 0.30) +
+            spark(cx + r * 1.26, cy - r * 0.18, r * 0.14);
+    };
+    const cloudD = "M16 34h17a8.2 8.2 0 0 0 1.5-16.3A11.4 11.4 0 0 0 12.3 19.5 7.6 7.6 0 0 0 16 34z";
+    const cloudMask = `<path d="${cloudD}" fill="var(--swh-surface, #ffffff)" stroke="none"/>`;
+    const cloudArt = `<path d="${cloudD}" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>`;
+    const drop = (x, y1, y2) => `<path d="M${x} ${y1}l-2.2 ${y2 - y1}" ${line}/>`;
+    if (kind === "clear") {
+        art = isDay ? sunArt(24, 24, 7.6, 4.4, 8.4) : moonArt(23, 24, 11.5);
+    } else if (kind === "partly") {
+        /* 太阳/月亮偏右上，云朵放低并加实底遮罩，避免云朵线条和太阳光线叠在一起 */
+        art = isDay ? sunArt(34, 13, 4.6, 2.6, 4.8, 8) : moonArt(34, 12, 5.8);
+        art += `<g transform="translate(-1,4)">${cloudMask}${cloudArt}</g>`;
+    } else if (kind === "cloud") {
+        art = cloudArt;
+    } else if (kind === "fog") {
+        art = `<g transform="translate(0,-5)">${cloudArt}</g><path d="M11 35h26M14 40h20M17 45h12" ${line} stroke-opacity=".7"/>`;
+    } else if (kind === "rain" || kind === "drizzle") {
+        art = `<g transform="translate(0,-4)">${cloudArt}</g>`;
+        art += kind === "drizzle" ? drop(19, 38, 43) + drop(29, 38, 43) : drop(17, 37, 44) + drop(24, 37, 44) + drop(31, 37, 44);
+    } else if (kind === "snow") {
+        art = `<g transform="translate(0,-5)">${cloudArt}</g>`;
+        [16, 24, 32].forEach((x, i) => {
+            const y = i === 1 ? 42 : 39;
+            art += `<path d="M${x - 2.6} ${y}h5.2M${x} ${y - 2.6}v5.2M${x - 1.8} ${y - 1.8}l3.6 3.6M${x + 1.8} ${y - 1.8}l-3.6 3.6" ${line} stroke-width="1.7"/>`;
+        });
+    } else if (kind === "storm") {
+        art = `<g transform="translate(0,-5)">${cloudArt}</g><path d="M25 29l-5.5 9h5.2l-2.8 7.5 8.8-10.5h-5.2l3.2-6z" fill="currentColor" fill-opacity=".75" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>`;
+    } else {
+        art = cloudArt;
+    }
+    return `<span class="${esc(cls)}" style="font-size:${Number(size) || 40}px" aria-hidden="true"><svg viewBox="0 0 48 48">${art}</svg></span>`;
+}
+
+/* 桌宠 · 天气宠物：与右栏天气共用同一份实时数据，按天气代码切换动态小场景
+ * 晴（太阳转光晕）/ 夜（月亮星星）/ 多云 / 阴 / 雾 / 毛毛雨 / 雨 / 雪 / 雷雨 */
+const WX_PET_CLOUD = "M16 34h17a8.2 8.2 0 0 0 1.5-16.3A11.4 11.4 0 0 0 12.3 19.5 7.6 7.6 0 0 0 16 34z";
+const WX_PET_DROP = "M0 -3.2C0 -3.2 -2.4 0 -2.4 1.4a2.4 2.4 0 0 0 4.8 0C2.4 0 0 -3.2 0 -3.2z";
+const WX_PET_FLAKE = "M0 -3.3L0 3.3M-2.85 -1.65L2.85 1.65M2.85 -1.65L-2.85 1.65";
+const WX_PET_STAR = "M0 -3.2L0.9 -0.9L2.3 0L0.9 0.9L0 3.2L-0.9 0.9L-2.3 0L-0.9 -0.9Z";
+const wxPetN = (v) => Math.round(Number(v) * 10) / 10;
+
+function wxPetFace(cx, cy, rx = 3.5, bl = 6.8) {
+    const n = wxPetN;
+    return `<g class="swh-wxpet__face">
+        <ellipse class="swh-wxpet__eye" cx="${n(cx - rx)}" cy="${n(cy)}" rx="1.5" ry="1.9"/>
+        <ellipse class="swh-wxpet__eye" cx="${n(cx + rx)}" cy="${n(cy)}" rx="1.5" ry="1.9"/>
+        <path class="swh-wxpet__mouth" d="M${n(cx - 2.2)} ${n(cy + 3.2)}c1.1 1.5 3.3 1.5 4.4 0"/>
+        <ellipse class="swh-wxpet__blush" cx="${n(cx - bl)}" cy="${n(cy + 2.6)}" rx="2.1" ry="1.25"/>
+        <ellipse class="swh-wxpet__blush" cx="${n(cx + bl)}" cy="${n(cy + 2.6)}" rx="2.1" ry="1.25"/>
+    </g>`;
+}
+
+function wxPetRays(cx, cy, r1, r2, count = 8) {
+    const n = wxPetN;
+    let s = "";
+    for (let i = 0; i < count; i++) {
+        const a = (Math.PI * 2 * i) / count;
+        s += `<path class="swh-wxpet__ray" d="M${n(cx + Math.cos(a) * r1)} ${n(cy + Math.sin(a) * r1)}L${n(cx + Math.cos(a) * r2)} ${n(cy + Math.sin(a) * r2)}"/>`;
+    }
+    return `<g class="swh-wxpet__rays" style="transform-origin:${n(cx)}px ${n(cy)}px">${s}</g>`;
+}
+
+function wxPetStars(points) {
+    return points.map((p, i) => `<g transform="translate(${p[0]},${p[1]})"><path class="swh-wxpet__star" style="animation-delay:${(i * 0.55).toFixed(2)}s" d="${WX_PET_STAR}"/></g>`).join("");
+}
+
+function weatherPetHTML(rawWeather) {
+    const raw = rawWeather || {};
+    const loading = !!raw.loading;
+    const w = normalizeWeather(raw);
+    const cur = w.current;
+    if (!cur) {
+        const tip = loading ? "天气宠物 · 正在获取天气…" : `天气宠物 · ${w.error || "暂无天气数据"}`;
+        return `<span class="swh-cat swh-wxpet swh-wxpet--empty${loading ? " is-loading" : ""}" title="${esc(tip)}" aria-label="${esc(tip)}">
+<svg class="swh-cat__art swh-wxpet__art" viewBox="0 0 64 54" fill="none">
+    <g class="swh-wxpet__inner">
+        <g transform="translate(9,2)"><g class="swh-wxpet__cloudg"><path class="swh-wxpet__cloud" d="${WX_PET_CLOUD}"/>${wxPetFace(23.4, 23.4)}</g></g>
+        <circle class="swh-wxpet__dot" cx="26" cy="44" r="1.7"/>
+        <circle class="swh-wxpet__dot" cx="32" cy="44" r="1.7" style="animation-delay:.18s"/>
+        <circle class="swh-wxpet__dot" cx="38" cy="44" r="1.7" style="animation-delay:.36s"/>
+    </g>
+</svg>
+</span>`;
+    }
+    const kind = weatherKind(cur.code);
+    const isDay = cur.isDay !== false;
+    const label = weatherLabel(cur.code, isDay);
+    const tip = `天气宠物 · ${label} ${cur.temp}°`;
+    const cloudMain = (tx, ty) => `<g transform="translate(${tx},${ty})"><g class="swh-wxpet__cloudg"><path class="swh-wxpet__cloud" d="${WX_PET_CLOUD}"/>${wxPetFace(23.4, 23.4)}</g></g>`;
+    let art = "";
+    if (kind === "clear") {
+        if (isDay) {
+            art = `<g class="swh-wxpet__sunwrap">${wxPetRays(32, 27, 15.4, 21.4)}<circle class="swh-wxpet__sun" cx="32" cy="27" r="11"/>${wxPetFace(32, 26, 3.9, 7.1)}</g>`;
+        } else {
+            art = `<g class="swh-wxpet__moonwrap"><g transform="translate(10,5) scale(1.8)"><path class="swh-wxpet__moon" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></g>${wxPetStars([[10, 11], [52, 12], [50, 44], [15, 44]])}</g>`;
+        }
+    } else if (kind === "partly") {
+        if (isDay) {
+            art = `<g class="swh-wxpet__sunwrap">${wxPetRays(43, 16, 9.4, 13.2)}<circle class="swh-wxpet__sun" cx="43" cy="16" r="6.4"/></g>`;
+        } else {
+            art = `<g class="swh-wxpet__moonwrap"><g transform="translate(31,1)"><path class="swh-wxpet__moon" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></g>${wxPetStars([[12, 13], [53, 31]])}</g>`;
+        }
+        art += cloudMain(3, 7);
+    } else if (kind === "cloud") {
+        art = `<g transform="translate(40,2) scale(.5)"><g class="swh-wxpet__puff"><path class="swh-wxpet__cloud" d="${WX_PET_CLOUD}"/></g></g>
+        ${cloudMain(7, 4)}`;
+    } else if (kind === "fog") {
+        art = `${cloudMain(9, 0)}
+        <path class="swh-wxpet__fog" d="M15 41h30"/>
+        <path class="swh-wxpet__fog" d="M21 46h28" style="animation-delay:.6s"/>
+        <path class="swh-wxpet__fog" d="M17 51h20" style="animation-delay:1.1s"/>`;
+    } else if (kind === "drizzle" || kind === "rain" || kind === "storm") {
+        art = cloudMain(9, kind === "storm" ? -1 : 0);
+        if (kind === "drizzle") {
+            art += `<g transform="translate(24,41)"><path class="swh-wxpet__drop" d="${WX_PET_DROP}"/></g>
+            <g transform="translate(39,42)"><path class="swh-wxpet__drop" style="animation-delay:.55s" d="${WX_PET_DROP}"/></g>`;
+        } else if (kind === "rain") {
+            art += `<g transform="translate(21,40)"><path class="swh-wxpet__drop" d="${WX_PET_DROP}"/></g>
+            <g transform="translate(32,42)"><path class="swh-wxpet__drop" style="animation-delay:.45s" d="${WX_PET_DROP}"/></g>
+            <g transform="translate(43,40)"><path class="swh-wxpet__drop" style="animation-delay:.22s" d="${WX_PET_DROP}"/></g>`;
+        } else {
+            art += `<g transform="translate(19,40)"><path class="swh-wxpet__drop" style="animation-delay:.1s" d="${WX_PET_DROP}"/></g>
+            <g transform="translate(26,39)"><path class="swh-wxpet__drop" style="animation-delay:.62s" d="${WX_PET_DROP}"/></g>
+            <path class="swh-wxpet__bolt" d="M38 33l-6 8.2h4.1l-2.3 8 7.6-10.4h-4.4l3.2-5.8z"/>`;
+        }
+    } else if (kind === "snow") {
+        art = `${cloudMain(9, 0)}
+        <g transform="translate(22,41)"><path class="swh-wxpet__flake" d="${WX_PET_FLAKE}"/></g>
+        <g transform="translate(32,43)"><path class="swh-wxpet__flake" style="animation-delay:.85s" d="${WX_PET_FLAKE}"/></g>
+        <g transform="translate(42,40)"><path class="swh-wxpet__flake" style="animation-delay:.4s" d="${WX_PET_FLAKE}"/></g>`;
+    } else {
+        art = cloudMain(9, 0);
+    }
+    return `<span class="swh-cat swh-wxpet swh-wxpet--${kind}${isDay ? "" : " is-night"}" title="${esc(tip)}" aria-label="${esc(tip)}">
+<svg class="swh-cat__art swh-wxpet__art" viewBox="0 0 64 54" fill="none">
+    <g class="swh-wxpet__inner">${art}</g>
+</svg>
+</span>`;
+}
 
 /* 复制到剪贴板并给提示（navigator.clipboard 不可用时回退到 execCommand） */
 async function copyText(text, okMsg) {
@@ -533,7 +836,7 @@ function showMessage(msg, timeout, type) {
  * ------------------------------------------------------------------ */
 
 const HOUSE_PATH = "M12 3.4 3.9 10.2v8.9c0 .9.7 1.6 1.6 1.6h4c.6 0 1-.4 1-1v-3.9c0-.6.4-1 1-1h1c.6 0 1 .4 1 1v3.9c0 .6.4 1 1 1h4c.9 0 1.6-.7 1.6-1.6v-8.9z";
-const ICONS = `<symbol id="swhHome" viewBox="0 0 24 24"><path d="${HOUSE_PATH}" fill="currentColor"/></symbol>`;
+const ICONS = `<symbol id="swhHome" viewBox="0 0 24 24"><path d="${HOUSE_PATH}" fill="currentColor"/></symbol><symbol id="swhBookmarkTab" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.6 12h16.8M12 3.4c2.7 2.5 4.1 5.4 4.1 8.6s-1.4 6.1-4.1 8.6c-2.7-2.5-4.1-5.4-4.1-8.6s1.4-6.1 4.1-8.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>`;
 const TOPBAR_ICON = `<svg viewBox="0 0 24 24"><path d="${HOUSE_PATH}" fill="currentColor"/></svg>`;
 
 const ICON = {
@@ -553,6 +856,7 @@ const ICON = {
     chevL: `<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     chevD: `<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     edit: `<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>`,
+    copy: `<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.2 8.5V6.4a2 2 0 0 0-2-2H6.5a2 2 0 0 0-2 2v6.7a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
     trash: `<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 12a2 2 0 0 0 2 1.8h5a2 2 0 0 0 2-1.8l1-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     folder: `<svg viewBox="0 0 24 24"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
     doc: `<svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9.5A1.5 1.5 0 0 1 5.5 20V5A1.5 1.5 0 0 1 7 3.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
@@ -566,9 +870,14 @@ const ICON = {
     help: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.5-1.2 1-1.2 1.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.1" fill="currentColor"/></svg>`,
     monitor: `<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 20h6M12 16v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
     folderOpen: `<svg viewBox="0 0 24 24"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2.2h7a2 2 0 0 1 2 2v1.3H3.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 11h17l-1.6 7.1a1.8 1.8 0 0 1-1.8 1.4H5.4a1.8 1.8 0 0 1-1.8-1.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
+    book: `<svg viewBox="0 0 24 24"><path d="M12 6.6C10.4 5.3 8.2 4.6 5 4.6v13c3.2 0 5.4.7 7 2 1.6-1.3 3.8-2 7-2v-13c-3.2 0-5.4.7-7 2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 6.6v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
     gallery: `<svg viewBox="0 0 24 24"><rect x="3.2" y="4.5" width="17.6" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.6" cy="9.6" r="1.7" fill="currentColor"/><path d="M4 17l4.6-4.2 3.6 3.1 3.2-3 4.6 4.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    globe: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.6 12h16.8M12 3.4c2.7 2.5 4.1 5.4 4.1 8.6s-1.4 6.1-4.1 8.6c-2.7-2.5-4.1-5.4-4.1-8.6s1.4-6.1 4.1-8.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    external: `<svg viewBox="0 0 24 24"><path d="M9.5 5H19v9.5M19 5l-9 9M8.5 7H6a1.5 1.5 0 0 0-1.5 1.5V18A1.5 1.5 0 0 0 6 19.5h9.5A1.5 1.5 0 0 0 17 18v-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     layout: `<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.3" y="3.5" width="7.2" height="4.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13.3" y="10.1" width="7.2" height="10.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`,
-    heartFill: `<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.4-7.5-9.4A4.3 4.3 0 0 1 12 7.8a4.3 4.3 0 0 1 7.5 2.8C19.5 15.6 12 20 12 20z" fill="currentColor"/></svg>`
+    heartFill: `<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.4-7.5-9.4A4.3 4.3 0 0 1 12 7.8a4.3 4.3 0 0 1 7.5 2.8C19.5 15.6 12 20 12 20z" fill="currentColor"/></svg>`,
+    star: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 1 5.6L12 16.6 6.9 19.3l1-5.6-4-4 5.6-.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
+    starFill: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 1 5.6L12 16.6 6.9 19.3l1-5.6-4-4 5.6-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`
 };
 
 /* 顶部按钮下方的动态简笔猫（跟着主题色换色：蹭头、眨眼、摆尾、呼吸） */
@@ -689,6 +998,11 @@ function defaultConfig() {
         hiddenCards: [],
         cardOrder: CARD_KEYS.slice(),
         railOrder: RAIL_KEYS.slice(),
+        dockHiddenCards: [],
+        dockCardOrder: CARD_KEYS.slice(),
+        dockRailOrder: RAIL_KEYS.slice(),
+        navOrder: NAV_MID_KEYS.slice(),
+        hiddenNav: [],
         wideCards: [],
         quickGroupActive: "",
         galleryStyle: "collage",
@@ -696,6 +1010,7 @@ function defaultConfig() {
         recentCount: 8,
         noteCount: 5,
         weekStart: 1,
+        weatherCity: WEATHER_DEFAULT_CITY,
         diaryNotebook: "",
         diaryPath: "/日记/{yyyy}/{yyyy-MM-dd}",
         noteMode: "local",
@@ -705,13 +1020,13 @@ function defaultConfig() {
         proKey: "",
         usageSince: "",
         pet: "cat",
-        layout: "cozy",
         ambience: "theme"
     };
 }
 
 function normalizeConfig(raw) {
-    const cfg = Object.assign(defaultConfig(), raw && typeof raw === "object" ? raw : {});
+    const src = raw && typeof raw === "object" ? raw : {};
+    const cfg = Object.assign(defaultConfig(), src);
     const rawHidden = Array.isArray(cfg.hiddenSkins) ? cfg.hiddenSkins : [];
     cfg.hiddenSkins = rawHidden.filter((k, i) => typeof k === "string" && SKINS.some((s) => s.key === k) && !isFixedSkin(k) && rawHidden.indexOf(k) === i);
     const rawCustom = Array.isArray(cfg.customSkins) ? cfg.customSkins : [];
@@ -731,7 +1046,18 @@ function normalizeConfig(raw) {
     const hidden = Array.isArray(cfg.hiddenCards) ? cfg.hiddenCards : [];
     cfg.hiddenCards = hidden.filter((k, i) => CARDS.some((c) => c.key === k) && hidden.indexOf(k) === i);
     cfg.cardOrder = normalizeOrder(cfg.cardOrder, CARD_KEYS);
+    const rawRail = Array.isArray(cfg.railOrder) ? cfg.railOrder : [];
     cfg.railOrder = normalizeOrder(cfg.railOrder, RAIL_KEYS);
+    // 老配置没有天气卡片时把它放到右栏最上面，打开主页就能看到
+    if (!rawRail.includes("weather")) cfg.railOrder = ["weather"].concat(cfg.railOrder.filter((k) => k !== "weather"));
+    // 思源侧栏（Dock）里的个人主页有独立的卡片开关与顺序；旧配置默认沿用主页设置
+    const dockHidden = Array.isArray(src.dockHiddenCards) ? src.dockHiddenCards : cfg.hiddenCards.slice();
+    cfg.dockHiddenCards = dockHidden.filter((k, i) => CARDS.some((c) => c.key === k) && dockHidden.indexOf(k) === i);
+    cfg.dockCardOrder = Array.isArray(src.dockCardOrder) ? normalizeOrder(src.dockCardOrder, CARD_KEYS) : cfg.cardOrder.slice();
+    cfg.dockRailOrder = Array.isArray(src.dockRailOrder) ? normalizeOrder(src.dockRailOrder, RAIL_KEYS) : cfg.railOrder.slice();
+    cfg.navOrder = normalizeOrder(cfg.navOrder, NAV_MID_KEYS);
+    const hiddenNav = Array.isArray(cfg.hiddenNav) ? cfg.hiddenNav : [];
+    cfg.hiddenNav = hiddenNav.filter((k, i) => NAV_MID_KEYS.includes(k) && hiddenNav.indexOf(k) === i);
     const wide = Array.isArray(cfg.wideCards) ? cfg.wideCards : [];
     cfg.wideCards = wide.filter((k, i) => CARD_KEYS.includes(k) && wide.indexOf(k) === i);
     cfg.quickGroupActive = String(cfg.quickGroupActive || "");
@@ -740,6 +1066,7 @@ function normalizeConfig(raw) {
     cfg.recentCount = clampInt(cfg.recentCount, 3, 30, 8);
     cfg.noteCount = clampInt(cfg.noteCount, 3, 30, 5);
     cfg.weekStart = Number(cfg.weekStart) === 0 ? 0 : 1;
+    cfg.weatherCity = String(cfg.weatherCity == null ? WEATHER_DEFAULT_CITY : cfg.weatherCity).trim().slice(0, 24) || WEATHER_DEFAULT_CITY;
     cfg.diaryNotebook = String(cfg.diaryNotebook || "");
     cfg.diaryPath = String(cfg.diaryPath || "/日记/{yyyy}/{yyyy-MM-dd}");
     cfg.noteMode = cfg.noteMode === "append" ? "append" : "local";
@@ -750,7 +1077,7 @@ function normalizeConfig(raw) {
     cfg.proKey = String(cfg.proKey == null ? "" : cfg.proKey).replace(/\s+/g, "");
     cfg.usageSince = String(cfg.usageSince || "");
     if (!PETS.some((p) => p.key === cfg.pet)) cfg.pet = "cat";
-    if (!LAYOUTS.some((l) => l.key === cfg.layout)) cfg.layout = "cozy";
+    delete cfg.layout;
     if (!AMBIENCES.some((a) => a.key === cfg.ambience)) cfg.ambience = "theme";
     return cfg;
 }
@@ -784,7 +1111,8 @@ function normalizeNotes(raw) {
     const items = (Array.isArray(src.items) ? src.items : []).filter((n) => n && n.id && String(n.text || "").trim()).map((n) => ({
         id: String(n.id),
         text: String(n.text).slice(0, 2000),
-        ts: Number(n.ts) || Date.now()
+        ts: Number(n.ts) || Date.now(),
+        pinned: !!n.pinned
     }));
     return { items };
 }
@@ -809,11 +1137,370 @@ function normalizeTodos(raw) {
         id: String(t.id),
         text: String(t.text).slice(0, 300),
         done: !!t.done,
+        important: !!t.important,
         date: /^\d{4}-\d{2}-\d{2}$/.test(String(t.date || "")) ? String(t.date) : fmtDateKey(new Date()),
         ts: Number(t.ts) || Date.now()
     }));
     return { items };
 }
+
+function normalizeBookmarkUrl(raw) {
+    let s = String(raw == null ? "" : raw).trim();
+    if (!s) return "";
+    if (s.startsWith("//")) s = "https:" + s;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = "https://" + s;
+    try {
+        const u = new URL(s);
+        if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+        return u.href.slice(0, 1000);
+    } catch (e) { return ""; }
+}
+function normalizeBookmarkIcon(raw) {
+    let s = String(raw == null ? "" : raw).trim();
+    if (!s) return "";
+    if (s.startsWith("//")) s = "https:" + s;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = "https://" + s;
+    try {
+        const u = new URL(s);
+        if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+        return u.href.slice(0, 1000);
+    } catch (e) { return ""; }
+}
+function bookmarkHost(url) {
+    try { return new URL(url).hostname.replace(/^www\./i, ""); } catch (e) { return ""; }
+}
+function bookmarkIconUrl(b) {
+    if (b && b.icon) return b.icon;
+    try { const u = new URL(b && b.url); return u.origin + "/favicon.ico"; } catch (e) { return ""; }
+}
+/* ------------------------------------------------------------------ *
+ * 订阅管理（螺旋日历卡片）数据与内置图标
+ * ------------------------------------------------------------------ */
+
+const SUB_CURRENCIES = [
+    { key: "CNY", symbol: "¥", label: "CNY (¥)" },
+    { key: "USD", symbol: "$", label: "USD ($)" },
+    { key: "EUR", symbol: "€", label: "EUR (€)" }
+];
+const SUB_CYCLES = [
+    { key: "monthly", label: "每月" },
+    { key: "yearly", label: "每年" },
+    { key: "weekly", label: "每周" }
+];
+const SUB_MONTH_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const SUB_WEEK_FULL = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const SUB_WEEK_SHORT = ["一", "二", "三", "四", "五", "六", "日"];
+
+const SUB_PRESETS = [
+    {
+        key: "notion", name: "Notion", color: "#ffffff", darkBorder: true, defaultAmount: 10.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect x="1" y="1" width="34" height="34" rx="8" fill="#ffffff" stroke="#e5e7eb"/><path d="M9.6 10.7 21.8 9.8c1.5-.1 1.9.3 3 1.1l3.6 2.6c.6.4.8.6.8 1v12.1c0 .9-.3 1.4-1.4 1.5l-13.9.8c-.8 0-1.2-.1-1.6-.6l-2.9-3.8c-.5-.6-.7-1.1-.7-1.8V12.1c0-.8.3-1.3.9-1.4z" fill="#111111"/><path d="M10.4 11.4 21.6 10.6c1-.1 1.3.1 2 .7l3.2 2.3-13.4.8-3-3z" fill="#ffffff"/><path d="M13.6 15.1 27.6 14.2v12.1c0 .4-.2.6-.7.6l-12.7.7c-.4 0-.6-.2-.6-.6V15.1z" fill="#ffffff"/><path d="M16.1 17.5h3.1l3.8 5.9v-5.2l-1.1-.2v-.8l3.5-.2v.8l-.9.2v8.1l-1.7.1-4.3-6.7v5.9l1.1.2v.8l-3.5.2v-.8l1-.2v-7.1l-1-.2v-.8z" fill="#111111"/></svg>`
+    },
+    {
+        key: "google_one", name: "Google One", color: "#ffffff", darkBorder: true, defaultAmount: 1.99,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect x="1" y="1" width="34" height="34" rx="8" fill="#ffffff" stroke="#e5e7eb"/><path d="M19.8 9.2l-6.6 5.2a2.1 2.1 0 0 0-.3 2.9 2.1 2.1 0 0 0 2.9.3l2.6-2V25a2.1 2.1 0 0 0 4.2 0V10.8a2.1 2.1 0 0 0-2.8-1.6z" fill="#4285F4"/><path d="M19.8 9.2l-6.6 5.2a2.1 2.1 0 0 0 1.3 3.7c.5 0 .9-.2 1.3-.5l6.4-5a2.1 2.1 0 0 0-2.4-3.4z" fill="#EA4335"/><path d="M13.2 14.4a2.1 2.1 0 0 0 .3 2.9l1 .8 4.4-3.5-3.4-2-2.3 1.8z" fill="#FBBC04"/><path d="M18.4 20.5V25a2.1 2.1 0 0 0 4.2 0v-6.2l-4.2 1.7z" fill="#34A853"/></svg>`
+    },
+    {
+        key: "spotify", name: "Spotify", color: "#1ed760", defaultAmount: 12.99,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#1ed760"/><circle cx="18" cy="18" r="11.5" fill="#1ed760"/><path d="M10.5 14.4c5-1.5 10.9-1.2 15.2 1.3" stroke="#111" stroke-width="2.4" stroke-linecap="round"/><path d="M11.6 18.6c4.2-1.2 9.1-.9 12.7 1.2" stroke="#111" stroke-width="2.1" stroke-linecap="round"/><path d="M12.7 22.6c3.4-.9 7.3-.7 10.2 1" stroke="#111" stroke-width="1.8" stroke-linecap="round"/></svg>`
+    },
+    {
+        key: "figma", name: "Figma", color: "#1e1e1e", defaultAmount: 16.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#1e1e1e"/><path d="M14.5 12a3.5 3.5 0 0 1 3.5-3.5H18v7h-.0A3.5 3.5 0 0 1 14.5 12z" fill="#f24e1e"/><path d="M18 8.5h3.5a3.5 3.5 0 0 1 0 7H18v-7z" fill="#ff7262"/><path d="M18 15.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z" transform="translate(3.5 0)" fill="#1abcfe"/><path d="M14.5 19a3.5 3.5 0 0 1 3.5-3.5v7a3.5 3.5 0 0 1-3.5-3.5z" fill="#a259ff"/><path d="M14.5 26a3.5 3.5 0 0 1 3.5-3.5v3.5a3.5 3.5 0 0 1-7 0z" transform="translate(3.5 0)" fill="#0acf83"/></svg>`
+    },
+    {
+        key: "dropbox", name: "Dropbox", color: "#0061ff", defaultAmount: 11.99,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#0061ff"/><path d="M18 13.8l-5.8 3.7L6.4 13.8 12.2 10l5.8 3.8zM29.6 13.8l-5.8 3.7-5.8-3.7 5.8-3.8 5.8 3.8zM6.4 21.2l5.8-3.7 5.8 3.7-5.8 3.8-5.8-3.8zM18 21.2l5.8-3.7 5.8 3.7-5.8 3.8-5.8-3.8zM18 22.4l5.8 3.8-5.8 3.8-5.8-3.8 5.8-3.8z" fill="#fff"/></svg>`
+    },
+    {
+        key: "netflix", name: "Netflix", color: "#111111", defaultAmount: 17.99,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#111111"/><path d="M12 8h4.2v20H12V8zM19.8 8H24v20h-4.2V8z" fill="#b20710"/><path d="M12 8h4.2l7.8 20h-4.2L12 8z" fill="#e50914"/></svg>`
+    },
+    {
+        key: "icloud", name: "iCloud+", color: "#2d9cdb", defaultAmount: 2.99,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="url(#icg)"/><defs><linearGradient id="icg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#56ccf2"/><stop offset="1" stop-color="#2f80ed"/></linearGradient></defs><path d="M12.5 24h11.3a4.2 4.2 0 0 0 .8-8.3A5.8 5.8 0 0 0 13.4 14a4.5 4.5 0 0 0-.9 10z" fill="#fff"/></svg>`
+    },
+    {
+        key: "chatgpt", name: "ChatGPT", color: "#10a37f", defaultAmount: 20.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#10a37f"/><circle cx="18" cy="18" r="7.5" stroke="#fff" stroke-width="2.2"/><path d="M18 10.5v7.5l6.2 3.6M11.8 21.6 18 18" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`
+    },
+    {
+        key: "youtube", name: "YouTube", color: "#ff0000", defaultAmount: 13.99,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#ff0000"/><rect x="7" y="11" width="22" height="14" rx="4" fill="#fff"/><path d="M15.8 14.5l6.2 3.5-6.2 3.5v-7z" fill="#ff0000"/></svg>`
+    },
+    {
+        key: "github", name: "GitHub", color: "#24292e", defaultAmount: 4.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#24292e"/><path d="M18 8.5a9.5 9.5 0 0 0-3 18.5c.5.1.7-.2.7-.5v-1.8c-2.7.6-3.2-1.1-3.2-1.1-.4-1.1-1-1.4-1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.8.8.1-.6.3-1.1.6-1.3-2.1-.2-4.4-1.1-4.4-4.7 0-1 .4-1.9 1-2.6-.1-.2-.4-1.2.1-2.5 0 0 .8-.3 2.6 1a9 9 0 0 1 4.8 0c1.8-1.3 2.6-1 2.6-1 .5 1.3.2 2.3.1 2.5.6.7 1 1.6 1 2.6 0 3.7-2.2 4.5-4.4 4.7.3.3.7.9.7 1.8v2.6c0 .3.2.6.7.5A9.5 9.5 0 0 0 18 8.5z" fill="#fff"/></svg>`
+    },
+    {
+        key: "apple", name: "Apple One", color: "#111827", defaultAmount: 19.95,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#111827"/><path d="M21.4 12.1c.9-1.1 1.5-2.5 1.3-4.1-1.3.1-2.9.9-3.8 2-.8.9-1.5 2.4-1.3 3.9 1.4.1 2.9-.7 3.8-1.8zM24.9 19.4c0-2.4 2-3.5 2.1-3.6-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.1-.8 1.4 0 1.9.8 3.1.8 1.3 0 2.1-1.2 2.9-2.3.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.3-.9-2.3-4.2z" fill="#fff"/></svg>`
+    },
+    {
+        key: "adobe", name: "Adobe CC", color: "#fa0f00", defaultAmount: 54.99,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#fa0f00"/><path d="M21 9h7v18L21 9zM15 9H8v18L15 9zm3 6.7l4.4 11.3h-3l-1.3-3.6h-3.1l3-7.7z" fill="#fff"/></svg>`
+    },
+    {
+        key: "bilibili", name: "B站大会员", color: "#fb7299", defaultAmount: 15.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#fb7299"/><path d="M12.2 10.5 15 13.3M23.8 10.5 21 13.3" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/><rect x="8.5" y="13.5" width="19" height="13.2" rx="3.8" fill="none" stroke="#ffffff" stroke-width="2.1"/><path d="M13.4 18.8l2.2-.8M22.6 18.8l-2.2-.8" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/><path d="M15.4 22.3c.7.7 1.6 1 2.6 1s1.9-.3 2.6-1" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/></svg>`
+    },
+    {
+        key: "netease_music", name: "网易云音乐", color: "#e60026", defaultAmount: 15.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#e60026"/><path d="M23.2 12.2c-1.7-.7-3.4.3-3.6 2.1l-.4 5.7c-.2 2.4-2.3 4.1-4.7 3.8-2-.2-3.4-2-3.2-4 .2-1.8 1.8-3.1 3.6-2.9.9.1 1.7.6 2.2 1.3" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M19.8 10.8a7.8 7.8 0 0 1 6.7 9.2c-.7 4.2-4.7 7-8.9 6.3-4.3-.7-7.2-4.7-6.5-9a7.6 7.6 0 0 1 3.7-5.3" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/></svg>`
+    },
+    {
+        key: "qq_music", name: "QQ音乐", color: "#31c27c", defaultAmount: 15.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#ffd83b"/><circle cx="18" cy="18" r="10.2" fill="#31c27c"/><path d="M16.6 21.8v-7.6l6.2-1.4v7.1" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="14.9" cy="22.1" rx="2.4" ry="1.9" fill="#ffffff"/><ellipse cx="21.1" cy="20.4" rx="2.4" ry="1.9" fill="#ffffff"/></svg>`
+    },
+    {
+        key: "iqiyi", name: "爱奇艺", color: "#00be06", defaultAmount: 15.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#00be06"/><circle cx="18" cy="18" r="9.2" fill="#ffffff"/><path d="M15.8 13.8l7 4.2-7 4.2v-8.4z" fill="#00be06"/></svg>`
+    },
+    {
+        key: "tencent_video", name: "腾讯视频", color: "#ffffff", darkBorder: true, defaultAmount: 15.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect x="1" y="1" width="34" height="34" rx="8" fill="#ffffff" stroke="#e5e7eb"/><path d="M11 10.6c0-1.4 1.6-2.3 2.8-1.5l12.6 7.4c1.2.7 1.2 2.4 0 3.1l-12.6 7.4c-1.2.7-2.8-.1-2.8-1.5V10.6z" fill="#ff6a00"/><path d="M11 15.6l15.4 1c1.2.7 1.2 2.4 0 3.1L11 25.4v-9.8z" fill="#007dff" opacity="0.9"/><path d="M11 18.8l8.8-5.1 6.6 3.9c.7.4.9 1.1.8 1.7L11 20.4v-1.6z" fill="#63d314"/></svg>`
+    },
+    {
+        key: "baidu_pan", name: "百度网盘", color: "#06a7ff", defaultAmount: 25.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#06a7ff"/><path d="M13.5 23.2h9.2a4.3 4.3 0 0 0 .8-8.5 5.4 5.4 0 0 0-9.9-1.2 4.9 4.9 0 0 0-.1 9.7z" fill="#ffffff"/><path d="M14.3 18.6a2.3 2.3 0 1 1 3.7 1.8m3.7-1.8a2.3 2.3 0 1 1-3.7 1.8" stroke="#06a7ff" stroke-width="1.8" stroke-linecap="round"/></svg>`
+    },
+    {
+        key: "aliyun_pan", name: "阿里云盘", color: "#637dff", defaultAmount: 15.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="url(#apg)"/><defs><linearGradient id="apg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#8b9aff"/><stop offset="1" stop-color="#5368f5"/></linearGradient></defs><path d="M18 9.2l7.6 4.4v8.8L18 26.8l-7.6-4.4v-8.8L18 9.2z" stroke="#ffffff" stroke-width="2.1" stroke-linejoin="round"/><path d="M14.5 18.1a3.5 3.5 0 0 1 7 0c0 1.4-.8 2.6-2 3.2" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/></svg>`
+    },
+    {
+        key: "jd_plus", name: "京东PLUS", color: "#1c1d21", defaultAmount: 99.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#1c1d21"/><path d="M9.5 23.2l2-9.2 4.5 3.6L18 11.2l2 6.4 4.5-3.6 2 9.2H9.5z" fill="url(#jpg)"/><defs><linearGradient id="jpg" x1="9" y1="11" x2="27" y2="24" gradientUnits="userSpaceOnUse"><stop stop-color="#f7dca4"/><stop offset="1" stop-color="#cfa15a"/></linearGradient></defs><rect x="9.5" y="24.5" width="17" height="2.2" rx="1.1" fill="#e2bb75"/></svg>`
+    },
+    {
+        key: "wps", name: "WPS会员", color: "#e83a30", defaultAmount: 15.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#e83a30"/><path d="M9.2 12.2l4.8 11.8L18 15.2l4 8.8 4.8-11.8" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    {
+        key: "dedao", name: "得到", color: "#ff6b00", defaultAmount: 30.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#ff6b00"/><circle cx="18" cy="18" r="8.2" fill="none" stroke="#ffffff" stroke-width="2.4"/><circle cx="15.2" cy="16.5" r="1.5" fill="#ffffff"/><circle cx="20.8" cy="16.5" r="1.5" fill="#ffffff"/><path d="M15.4 20.6l2.6 2 2.6-2" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    {
+        key: "taobao", name: "88VIP", color: "#ff5000", defaultAmount: 88.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="url(#tbg)"/><defs><linearGradient id="tbg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#ff8a00"/><stop offset="1" stop-color="#ff4d00"/></linearGradient></defs><path d="M18 9.2l8.8 8.8-8.8 8.8-8.8-8.8L18 9.2z" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linejoin="round"/><text x="18" y="21.4" text-anchor="middle" fill="#ffffff" font-size="9.5" font-weight="800" font-family="system-ui,-apple-system,sans-serif">88</text></svg>`
+    },
+    {
+        key: "weread", name: "微信读书", color: "#1e88e5", defaultAmount: 19.00,
+        svg: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="9" fill="#1e88e5"/><path d="M9.5 12.6c2.8-.6 5.6 0 8.5 1.9 2.9-1.9 5.7-2.5 8.5-1.9v11.6c-2.8-.5-5.6.1-8.5 1.9-2.9-1.8-5.7-2.4-8.5-1.9V12.6z" fill="none" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/><path d="M18 14.5v11.5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg>`
+    }
+];
+
+function subCurrencySymbol(code) {
+    const c = SUB_CURRENCIES.find((x) => x.key === code);
+    return c ? c.symbol : "¥";
+}
+
+function fmtSubMoney(amount, currency = "CNY") {
+    const n = Number(amount);
+    const val = isFinite(n) && n >= 0 ? n : 0;
+    return `${subCurrencySymbol(currency)}${val.toFixed(2)}`;
+}
+
+function defaultSubsData(baseDate) {
+    const d = baseDate instanceof Date && !isNaN(baseDate.getTime()) ? baseDate : new Date();
+    const y = d.getFullYear();
+    const m = pad2(d.getMonth() + 1);
+    const mk = (day) => `${y}-${m}-${pad2(day)}`;
+    return {
+        initialized: true,
+        items: [
+            { id: "sub_notion", name: "Notion", amount: 10.00, currency: "CNY", cycle: "monthly", startDate: mk(2), iconKey: "notion", iconUrl: "", emoji: "", color: "#111111", note: "示例数据，可编辑或删除", enabled: true },
+            { id: "sub_google_one", name: "Google One", amount: 1.99, currency: "CNY", cycle: "monthly", startDate: mk(6), iconKey: "google_one", iconUrl: "", emoji: "", color: "#4285F4", note: "示例数据，可编辑或删除", enabled: true },
+            { id: "sub_spotify", name: "Spotify", amount: 12.99, currency: "CNY", cycle: "monthly", startDate: mk(18), iconKey: "spotify", iconUrl: "", emoji: "", color: "#1ed760", note: "示例数据，可编辑或删除", enabled: true },
+            { id: "sub_figma", name: "Figma", amount: 16.00, currency: "CNY", cycle: "monthly", startDate: mk(21), iconKey: "figma", iconUrl: "", emoji: "", color: "#1e1e1e", note: "示例数据，可编辑或删除", enabled: true },
+            { id: "sub_dropbox", name: "Dropbox", amount: 11.99, currency: "CNY", cycle: "monthly", startDate: mk(24), iconKey: "dropbox", iconUrl: "", emoji: "", color: "#0061ff", note: "示例数据，可编辑或删除", enabled: true },
+            { id: "sub_netflix", name: "Netflix", amount: 17.99, currency: "CNY", cycle: "monthly", startDate: mk(28), iconKey: "netflix", iconUrl: "", emoji: "", color: "#111111", note: "示例数据，可编辑或删除", enabled: true }
+        ],
+        paid: {
+            [`sub_notion:${mk(2)}`]: true,
+            [`sub_google_one:${mk(6)}`]: true
+        }
+    };
+}
+
+function normalizeSubs(raw) {
+    if (!raw || typeof raw !== "object" || (!raw.initialized && !Array.isArray(raw.items))) {
+        return defaultSubsData();
+    }
+    const items = [];
+    const seen = new Set();
+    (Array.isArray(raw.items) ? raw.items : []).forEach((x) => {
+        if (!x || typeof x !== "object") return;
+        const id = String(x.id || uid("sub")).slice(0, 64);
+        if (seen.has(id)) return;
+        seen.add(id);
+        const name = String(x.name || "").trim().slice(0, 40);
+        if (!name) return;
+        const amount = Math.max(0, Number(x.amount) || 0);
+        const currency = SUB_CURRENCIES.some((c) => c.key === x.currency) ? x.currency : "CNY";
+        const cycle = SUB_CYCLES.some((c) => c.key === x.cycle) ? x.cycle : "monthly";
+        const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(x.startDate || "")) ? String(x.startDate) : fmtDateKey(new Date());
+        const iconKey = SUB_PRESETS.some((p) => p.key === x.iconKey) ? x.iconKey : "custom";
+        const iconUrlRaw = String(x.iconUrl || "").trim();
+        const iconUrl = /^https?:\/\//i.test(iconUrlRaw) ? iconUrlRaw.slice(0, 600) : "";
+        const emoji = String(x.emoji || "").trim().slice(0, 4);
+        const color = /^#[0-9a-fA-F]{6}$/.test(String(x.color || "")) ? String(x.color).toLowerCase() : "#4b55c8";
+        const note = String(x.note || "").trim().slice(0, 120);
+        items.push({ id, name, amount, currency, cycle, startDate, iconKey, iconUrl, emoji, color, note, enabled: x.enabled !== false });
+    });
+    const paid = {};
+    if (raw.paid && typeof raw.paid === "object") {
+        Object.keys(raw.paid).forEach((k) => {
+            if (raw.paid[k]) paid[k] = true;
+        });
+    }
+    return { initialized: true, items, paid };
+}
+
+function subOccurrencesInMonth(sub, year, monthIdx) {
+    if (!sub || sub.enabled === false) return [];
+    const parts = String(sub.startDate || "").split("-").map(Number);
+    if (parts.length !== 3 || parts.some((n) => isNaN(n))) return [];
+    const [sy, sm, sd] = parts;
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const out = [];
+    if (sub.cycle === "yearly") {
+        if (sm - 1 === monthIdx) {
+            const day = Math.min(sd, daysInMonth);
+            out.push({ sub, year, monthIdx, day, dateKey: `${year}-${pad2(monthIdx + 1)}-${pad2(day)}` });
+        }
+    } else if (sub.cycle === "weekly") {
+        const start = new Date(sy, sm - 1, sd);
+        const monthStart = new Date(year, monthIdx, 1);
+        const monthEnd = new Date(year, monthIdx, daysInMonth);
+        const diffDays = Math.floor((monthStart - start) / 86400000);
+        const offset = diffDays >= 0 ? (7 - (diffDays % 7)) % 7 : ((-diffDays) % 7);
+        for (let d = 1 + offset; d <= daysInMonth; d += 7) {
+            const cur = new Date(year, monthIdx, d);
+            if (cur >= start || start <= monthEnd) {
+                out.push({ sub, year, monthIdx, day: d, dateKey: `${year}-${pad2(monthIdx + 1)}-${pad2(d)}` });
+            }
+        }
+    } else {
+        const day = Math.min(sd, daysInMonth);
+        out.push({ sub, year, monthIdx, day, dateKey: `${year}-${pad2(monthIdx + 1)}-${pad2(day)}` });
+    }
+    return out;
+}
+
+function subIconHTML(sub, cls = "swh-sub__ico") {
+    if (!sub) return "";
+    if (sub.iconUrl) {
+        return `<span class="${cls} is-img"><img src="${esc(sub.iconUrl)}" alt="" loading="lazy" decoding="async"></span>`;
+    }
+    const preset = SUB_PRESETS.find((p) => p.key === sub.iconKey);
+    if (preset) {
+        return `<span class="${cls}${preset.darkBorder ? " is-light" : ""}" aria-hidden="true">${preset.svg}</span>`;
+    }
+    const label = sub.emoji || String(sub.name || "?").trim().slice(0, 1).toUpperCase();
+    return `<span class="${cls} is-letter" style="background:${esc(sub.color || "#4b55c8")}" aria-hidden="true">${esc(label)}</span>`;
+}
+
+function fmtSubRelDate(dateKey, todayKey) {
+    const [y, m, d] = String(dateKey || "").split("-").map(Number);
+    const [ty, tm, td] = String(todayKey || "").split("-").map(Number);
+    const target = new Date(y, m - 1, d);
+    const today = new Date(ty, tm - 1, td);
+    const diff = Math.round((target - today) / 86400000);
+    const datePart = `${m}月${d}日`;
+    if (diff === 0) return `今天，${datePart}`;
+    if (diff === 1) return `明天，${datePart}`;
+    if (diff === -1) return `昨天，${datePart}`;
+    return `${SUB_WEEK_FULL[target.getDay()]}，${datePart}`;
+}
+
+function subTotalsText(entries) {
+    const map = {};
+    entries.forEach((o) => {
+        const cur = o.sub.currency || "CNY";
+        map[cur] = (map[cur] || 0) + (Number(o.sub.amount) || 0);
+    });
+    const keys = Object.keys(map);
+    if (!keys.length) return { main: "¥0.00", extra: "" };
+    keys.sort((a, b) => map[b] - map[a]);
+    const main = fmtSubMoney(map[keys[0]], keys[0]);
+    const extra = keys.slice(1).map((k) => fmtSubMoney(map[k], k)).join(" · ");
+    return { main, extra };
+}
+
+function normalizeBookmarks(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const groups = [];
+    const gIds = new Set();
+    const gNames = new Set();
+    (Array.isArray(src.groups) ? src.groups : []).forEach((g) => {
+        if (!g || typeof g !== "object" || groups.length >= 12) return;
+        const id = String(g.id || "").trim().slice(0, 40);
+        const name = String(g.name == null ? "" : g.name).trim().slice(0, 12);
+        if (!id || !name || gIds.has(id) || gNames.has(name.toLowerCase())) return;
+        gIds.add(id); gNames.add(name.toLowerCase());
+        groups.push({ id, name });
+    });
+    const seenId = new Set();
+    const seenUrl = new Set();
+    const items = [];
+    (Array.isArray(src.items) ? src.items : []).forEach((b) => {
+        if (!b || typeof b !== "object") return;
+        const id = String(b.id || "").trim();
+        const url = normalizeBookmarkUrl(b.url);
+        if (!id || !url || seenId.has(id) || seenUrl.has(url)) return;
+        const host = bookmarkHost(url);
+        const title = String(b.title == null ? "" : b.title).trim().slice(0, 40) || host || "网页";
+        const gid = String(b.group || "").trim();
+        seenId.add(id); seenUrl.add(url);
+        items.push({
+            id, title, url,
+            icon: normalizeBookmarkIcon(b.icon),
+            ts: Number(b.ts) || Date.now(),
+            group: gIds.has(gid) ? gid : "",
+            pinned: !!b.pinned,
+            visits: Math.max(0, Math.min(999999, Math.floor(Number(b.visits) || 0))),
+            lastVisit: Math.max(0, Number(b.lastVisit) || 0)
+        });
+    });
+    return { items: items.slice(0, 60), groups };
+}
+
+function plainBrowserUA() {
+    try {
+        let ua = String(navigator.userAgent || "");
+        if (!/Electron|SiYuan/i.test(ua)) return "";
+        ua = ua.replace(/\s(?:Electron|SiYuan|siyuan)[^\s]*/gi, "");
+        return ua.slice(0, 500);
+    } catch (e) { return ""; }
+}
+
+function openExternalUrl(url) {
+    const u = normalizeBookmarkUrl(url);
+    if (!u) return;
+    try {
+        if (typeof require === "function") {
+            const electron = require("electron");
+            if (electron && electron.shell && typeof electron.shell.openExternal === "function") {
+                electron.shell.openExternal(u);
+                return;
+            }
+        }
+    } catch (e) { /* fall through */ }
+    try {
+        const a = document.createElement("a");
+        a.href = u;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.style.display = "none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    } catch (e) { /* ignore */ }
+}
+
+const BM_LINK_PATCH = 'window.open = function (u) { if (u) { try { location.href = String(u); } catch (e) { location.href = u; } } return null; };'
+    + ' document.addEventListener("click", function (ev) { var n = ev.target; while (n && n !== document) { if (n.tagName === "A" || n.tagName === "AREA") { if (n.target === "_blank" && n.href) { ev.preventDefault(); location.href = n.href; } break; } n = n.parentNode; } }, true);';
 
 function normalizeSeen(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
@@ -1083,6 +1770,9 @@ class SwcHomepage extends Plugin {
         try { this.todos = normalizeTodos(await this.loadData(TODOS_FILE)); } catch (e) { this.todos = normalizeTodos(null); }
         try { this.seen = normalizeSeen(await this.loadData(SEEN_FILE)); } catch (e) { this.seen = normalizeSeen(null); }
         try { this.focus = normalizeFocus(await this.loadData(FOCUS_FILE)); } catch (e) { this.focus = normalizeFocus(null); }
+        try { this.bookmarks = normalizeBookmarks(await this.loadData(BOOKMARKS_FILE)); } catch (e) { this.bookmarks = normalizeBookmarks(null); }
+        try { this.weather = normalizeWeather(await this.loadData(WEATHER_FILE)); } catch (e) { this.weather = weatherEmpty(); }
+        try { this.subs = normalizeSubs(await this.loadData(SUBS_FILE)); } catch (e) { this.subs = defaultSubsData(); }
         if (this._firstRun) await this.saveConfigNow();
 
         this.hubs = [];
@@ -1105,6 +1795,31 @@ class SwcHomepage extends Plugin {
                 plugin.unmountTab(this.element);
             },
             destroy() { /* noop */ }
+        });
+        // 思源右侧栏（Dock）入口：与项目管家一样在侧栏栏位显示个人主页图标，点击在侧栏内打开主页
+        this.addDock({
+            config: {
+                position: "RightTop",
+                size: { width: 430, height: 0 },
+                icon: "swhHome",
+                title: (this.i18n && this.i18n.dockTitle) || this.tabTitle(),
+                show: false
+            },
+            data: { html: `<div class="swh-root"></div>` },
+            type: DOCK_TYPE,
+            init(dock) {
+                plugin.mountTab(dock.element, "dock");
+            }
+        });
+        this._bmTabs = new Set();
+        this._bmViews = new Map();
+        this._bmIconStates = new Map();
+        this._bmIconLoads = new Map();
+        ((this.bookmarks && this.bookmarks.items) || []).forEach((b) => {
+            this.registerBookmarkTab(b.id);
+            this.bookmarkIconReady(b).then((ok) => {
+                if (ok && !this._unloaded) this.applyBookmarkIconSymbol(b);
+            });
         });
 
         this.addTopBar({
@@ -1137,6 +1852,13 @@ class SwcHomepage extends Plugin {
             if (this.config.themeMode === "auto" || this.config.skin === SYSTEM_SKIN_KEY) this.applyTheme();
         }, 3000);
 
+        // 天气定时刷新（缓存 30 分钟；每分钟轻量检查一次，设置页编辑时不打扰）
+        this._wxTimer = setInterval(() => {
+            (this.hubs || []).forEach((h) => {
+                if (!h.detached && h.isVisible() && h.page !== "settings") h.refreshWeather(false);
+            });
+        }, 60000);
+
         this.startUsageTracking();
 
         // 文档有变化（本面板、其它设备同步、其它窗口改动）时稍后自动刷新
@@ -1155,7 +1877,7 @@ class SwcHomepage extends Plugin {
         this._onLinkedActivate = () => {
             if (document.visibilityState && document.visibilityState !== "visible") return;
             (this.hubs || []).forEach((h) => {
-                if (!h.detached && h.isVisible()) { h.refreshGalleryState(); h.refreshProjectState(); }
+                if (!h.detached && h.isVisible()) { h.refreshGalleryState(); h.refreshProjectState(); h.refreshReaderState(); h.refreshWeather(false); }
             });
         };
         document.addEventListener("visibilitychange", this._onLinkedActivate);
@@ -1233,6 +1955,7 @@ class SwcHomepage extends Plugin {
         return this.saveData(USAGE_FILE, this.usage).catch(() => { /* ignore */ });
     }
     saveTodos() {
+
         return this.saveData(TODOS_FILE, this.todos).catch(() => { /* ignore */ });
     }
     saveSeen() {
@@ -1240,6 +1963,15 @@ class SwcHomepage extends Plugin {
     }
     saveFocus() {
         return this.saveData(FOCUS_FILE, this.focus).catch(() => { /* ignore */ });
+    }
+    saveBookmarks() {
+        return this.saveData(BOOKMARKS_FILE, this.bookmarks).catch(() => { /* ignore */ });
+    }
+    saveWeather() {
+        return this.saveData(WEATHER_FILE, this.weather).catch(() => { /* ignore */ });
+    }
+    saveSubs() {
+        return this.saveData(SUBS_FILE, this.subs).catch(() => { /* ignore */ });
     }
 
     /* 记住文档上次被打开的时间（常用文档里用来提示「多少天没打开」） */
@@ -1287,6 +2019,327 @@ class SwcHomepage extends Plugin {
             showMessage("打开个人主页失败：" + ((e && e.message) || e), 3000, "error");
             return null;
         }
+    }
+
+    /* ---------------- 网页书签：思源内页签打开 ---------------- */
+
+    bookmarkTabType(id) {
+        const safe = String(id || "").replace(/[^A-Za-z0-9_-]/g, "");
+        return safe ? BM_TAB_PREFIX + safe : "";
+    }
+
+    bookmarkIconSymbolId(id) {
+        const safe = String(id || "").replace(/[^A-Za-z0-9_-]/g, "");
+        return safe ? "swhBmIco_" + safe : "";
+    }
+
+    /* 预加载网站图标；成功返回 true，失败/超时返回 false（缓存结果） */
+    bookmarkIconReady(bm) {
+        const url = bookmarkIconUrl(bm || {});
+        if (!url) return Promise.resolve(false);
+        this._bmIconStates = this._bmIconStates || new Map();
+        this._bmIconLoads = this._bmIconLoads || new Map();
+        if (this._bmIconStates.has(url)) return Promise.resolve(this._bmIconStates.get(url));
+        if (this._bmIconLoads.has(url)) return this._bmIconLoads.get(url);
+        const p = new Promise((resolve) => {
+            let done = false;
+            let timer = 0;
+            const finish = (ok) => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                this._bmIconStates.set(url, !!ok);
+                this._bmIconLoads.delete(url);
+                resolve(!!ok);
+            };
+            timer = setTimeout(() => finish(false), 900);
+            try {
+                const img = new Image();
+                img.onload = () => finish(true);
+                img.onerror = () => finish(false);
+                img.referrerPolicy = "no-referrer";
+                img.src = url;
+            } catch (e) { finish(false); }
+        });
+        this._bmIconLoads.set(url, p);
+        return p;
+    }
+
+    /* 把网站图标注册成页签可用的 SVG symbol；返回 symbol id，失败返回空串 */
+    applyBookmarkIconSymbol(bm) {
+        const id = this.bookmarkIconSymbolId(bm && bm.id);
+        const url = bookmarkIconUrl(bm || {});
+        if (!id || !url) return "";
+        try {
+            let sym = document.getElementById(id);
+            if (!sym) {
+                this.addIcons(`<symbol id="${esc(id)}" viewBox="0 0 24 24"><image x="1.5" y="1.5" width="21" height="21" preserveAspectRatio="xMidYMid meet"/></symbol>`);
+                sym = document.getElementById(id);
+            }
+            if (!sym) return "";
+            const img = sym.querySelector("image");
+            if (!img) return "";
+            img.setAttribute("href", url);
+            this.repairBookmarkTabIcon(bm, id);
+            return id;
+        } catch (e) { return ""; }
+    }
+
+    /* 旧版本打开过的书签页签可能还是通用地球图标，图标加载成功后就地换成网站图标 */
+    repairBookmarkTabIcon(bm, symId) {
+        try {
+            const title = String((bm && bm.title) || bookmarkHost(bm && bm.url) || "网页").slice(0, 40);
+            if (!symId || !title) return;
+            const tabs = document.querySelectorAll('.layout-tab-bar .item[data-type="tab-header"]');
+            Array.prototype.forEach.call(tabs, (el) => {
+                const tx = el.querySelector(".item__text");
+                const txt = String(tx ? tx.textContent : el.textContent || "").trim();
+                if (txt !== title) return;
+                const use = el.querySelector("use");
+                if (!use) return;
+                const href = use.getAttribute("xlink:href") || use.getAttribute("href") || "";
+                if (href !== "#swhBookmarkTab" && href !== "#" + symId) return;
+                use.setAttribute("href", "#" + symId);
+                use.setAttribute("xlink:href", "#" + symId);
+            });
+        } catch (e) { /* ignore */ }
+    }
+
+    registerBookmarkTab(id) {
+        const type = this.bookmarkTabType(id);
+        if (!type) return "";
+        this._bmTabs = this._bmTabs || new Set();
+        this._bmViews = this._bmViews || new Map();
+        if (this._bmTabs.has(String(id))) return type;
+        this._bmTabs.add(String(id));
+        const plugin = this;
+        this.addTab({
+            type,
+            init() {
+                plugin.mountBookmarkTab(this.element, this.data || {}, String(id));
+            },
+            beforeDestroy() {
+                plugin.unmountBookmarkTab(this.element);
+            },
+            destroy() { /* noop */ }
+        });
+        return type;
+    }
+
+    async openBookmarkTab(bm) {
+        if (!bm) return null;
+        const url = normalizeBookmarkUrl(bm.url);
+        if (!url) return null;
+        const type = this.registerBookmarkTab(bm.id);
+        if (!type) return null;
+        const title = String(bm.title || bookmarkHost(url) || "网页").slice(0, 40);
+        const icon = normalizeBookmarkIcon(bm.icon);
+        let tabIcon = "swhBookmarkTab";
+        try {
+            const ok = await this.bookmarkIconReady(bm);
+            const symId = ok ? this.applyBookmarkIconSymbol(bm) : "";
+            if (symId) tabIcon = symId;
+        } catch (e) { /* fallback globe */ }
+        try {
+            const ret = openTab({
+                app: this.app,
+                custom: {
+                    id: this.name + type,
+                    icon: tabIcon,
+                    title,
+                    data: { id: String(bm.id), title, url, icon }
+                },
+                removeCurrentTab: false
+            });
+            setTimeout(() => {
+                try { window.dispatchEvent(new CustomEvent("swh-bm-nav", { detail: { id: String(bm.id), url, title } })); } catch (e) { /* ignore */ }
+                if (tabIcon !== "swhBookmarkTab") this.repairBookmarkTabIcon(bm, tabIcon);
+            }, 40);
+            return ret;
+        } catch (e) {
+            showMessage("在思源内打开失败，已改用浏览器打开", 3000, "error");
+            openExternalUrl(url);
+            return null;
+        }
+    }
+
+    mountBookmarkTab(el, data, bmId) {
+        const bm = data || {};
+        const url = normalizeBookmarkUrl(bm.url);
+        const title = String(bm.title || bookmarkHost(url) || "网页").slice(0, 40);
+        const host = bookmarkHost(url);
+        const icon = normalizeBookmarkIcon(bm.icon);
+        const letter = (title.trim()[0] || host[0] || "网").toUpperCase();
+        const ua = plainBrowserUA();
+        el.innerHTML = `<div class="swh-root swh-bmview">
+    <div class="swh-bmview__bar">
+        <div class="swh-bmview__nav">
+            <button type="button" class="swh-bmview__ib" data-bmv="back" title="后退" aria-label="后退" disabled>${ICON.chevL}</button>
+            <button type="button" class="swh-bmview__ib" data-bmv="forward" title="前进" aria-label="前进" disabled>${ICON.chevR}</button>
+            <button type="button" class="swh-bmview__ib" data-bmv="reload" title="刷新" aria-label="刷新">${ICON.refresh}</button>
+        </div>
+        <div class="swh-bmview__addr">
+            <span class="swh-bmview__fav"><span class="swh-bmview__letter">${esc(letter)}</span>${icon ? `<img class="swh-bmview__favimg" src="${esc(icon)}" alt="" referrerpolicy="no-referrer">` : ""}</span>
+            <span class="swh-bmview__meta"><span class="swh-bmview__title">${esc(title)}</span><span class="swh-bmview__url">${esc(host)}</span></span>
+        </div>
+        <button type="button" class="swh-bmview__ext" data-bmv="external" title="在默认浏览器中打开">${ICON.external}<span>浏览器打开</span></button>
+    </div>
+    <div class="swh-bmview__body">
+        <webview class="swh-bmview__web"${ua ? ` useragent="${esc(ua)}"` : ""} allowfullscreen></webview>
+        <div class="swh-bmview__mask"><div class="swh-bmview__loading"><span class="swh-bmview__spin"></span><span>正在加载 ${esc(host || "网页")}…</span></div></div>
+        <div class="swh-bmview__fail">
+            <span class="swh-bmview__failico">${ICON.alert}</span>
+            <b class="swh-bmview__failt" data-bmv-failt>页面没有打开</b>
+            <span class="swh-bmview__faild" data-bmv-err>可能是网络问题，或这个网站暂时无法在思源内打开</span>
+            <div class="swh-bmview__failops">
+                <button type="button" class="swh-btn swh-btn--mini" data-bmv="retry">重试</button>
+                <button type="button" class="swh-btn swh-btn--mini swh-btn--primary" data-bmv="external">在浏览器打开</button>
+            </div>
+        </div>
+    </div>
+</div>`;
+        const web = el.querySelector("webview");
+        const mask = el.querySelector(".swh-bmview__mask");
+        const fail = el.querySelector(".swh-bmview__fail");
+        const failT = el.querySelector("[data-bmv-failt]");
+        const failD = el.querySelector("[data-bmv-err]");
+        const urlEl = el.querySelector(".swh-bmview__url");
+        const btnBack = el.querySelector('[data-bmv="back"]');
+        const btnFwd = el.querySelector('[data-bmv="forward"]');
+        const fav = el.querySelector(".swh-bmview__fav");
+        let curUrl = url;
+        let favImg = fav && fav.querySelector(".swh-bmview__favimg");
+        const hideMask = () => { if (mask) mask.classList.add("is-off"); };
+        const showMask = () => { if (mask) mask.classList.remove("is-off"); };
+        const hideFail = () => { if (fail) fail.classList.remove("is-on"); };
+        const showFail = (msg) => {
+            hideMask();
+            if (failT) failT.textContent = "页面没有打开";
+            if (failD) failD.textContent = msg || "可能是网络问题，或这个网站暂时无法在思源内打开";
+            if (fail) fail.classList.add("is-on");
+        };
+        const updateNav = () => {
+            let back = false, fwd = false;
+            try { back = !!(web && typeof web.canGoBack === "function" && web.canGoBack()); } catch (e) {}
+            try { fwd = !!(web && typeof web.canGoForward === "function" && web.canGoForward()); } catch (e) {}
+            if (btnBack) btnBack.disabled = !back;
+            if (btnFwd) btnFwd.disabled = !fwd;
+        };
+        const updateUrl = (next) => {
+            const u = normalizeBookmarkUrl(next) || curUrl;
+            if (u) curUrl = u;
+            const h = bookmarkHost(curUrl);
+            if (urlEl && h) urlEl.textContent = h;
+            if (fav) {
+                const nextIcon = bookmarkIconUrl({ url: curUrl, icon: curUrl === url ? icon : "" });
+                if (favImg) {
+                    if (nextIcon !== favImg.getAttribute("src")) favImg.setAttribute("src", nextIcon);
+                } else if (nextIcon) {
+                    favImg = document.createElement("img");
+                    favImg.className = "swh-bmview__favimg";
+                    favImg.alt = "";
+                    favImg.referrerPolicy = "no-referrer";
+                    favImg.src = nextIcon;
+                    fav.appendChild(favImg);
+                }
+            }
+        };
+        if (fav) {
+            const onFavErr = (e) => {
+                const img = e.target;
+                if (img && img.classList && img.classList.contains("swh-bmview__favimg")) img.style.display = "none";
+            };
+            fav.addEventListener("error", onFavErr, true);
+        }
+        const canEmbed = !!(web && (typeof web.loadURL === "function" || typeof web.reload === "function" || typeof web.getWebContentsId === "function"));
+        const load = (u, force) => {
+            const next = normalizeBookmarkUrl(u) || curUrl;
+            if (!next || !web) return;
+            curUrl = next;
+            hideFail();
+            showMask();
+            updateUrl(next);
+            try {
+                if (typeof web.loadURL === "function") web.loadURL(next);
+                else if (force) web.setAttribute("src", next);
+                else web.setAttribute("src", next);
+            } catch (e) { showFail(); }
+        };
+        if (!canEmbed) {
+            showFail("当前环境不支持在思源内嵌打开网页，请点击下方按钮用浏览器打开");
+            if (failT) failT.textContent = "无法在思源内打开";
+        } else {
+            try {
+                web.setAttribute("src", url);
+                web.addEventListener("dom-ready", () => {
+                    hideMask();
+                    updateNav();
+                    try {
+                        const p = web.executeJavaScript(BM_LINK_PATCH);
+                        if (p && typeof p.catch === "function") p.catch(() => {});
+                    } catch (e) { /* ignore */ }
+                });
+                web.addEventListener("did-start-loading", () => { hideFail(); showMask(); updateNav(); });
+                web.addEventListener("did-stop-loading", () => { hideMask(); updateNav(); try { updateUrl(web.getURL()); } catch (e) {} });
+                web.addEventListener("did-fail-load", (e) => {
+                    if (!e || e.errorCode === -3 || e.isMainFrame === false) return;
+                    showFail(`加载失败：${e.errorDescription || "网络不可用"}`);
+                });
+                web.addEventListener("did-navigate", (e) => { if (e && e.url) { curUrl = e.url; updateUrl(e.url); hideFail(); hideMask(); updateNav(); } });
+                web.addEventListener("did-navigate-in-page", (e) => { if (e && e.url) { curUrl = e.url; updateUrl(e.url); updateNav(); } });
+                web.addEventListener("new-window", (e) => {
+                    try { e.preventDefault(); if (e.url && typeof web.loadURL === "function") { hideFail(); showMask(); web.loadURL(e.url); } } catch (err) { /* ignore */ }
+                });
+                web.addEventListener("crashed", () => showFail("页面意外退出，点击重试重新加载"));
+            } catch (e) { showFail(); }
+        }
+        const onClick = (e) => {
+            const b = e.target && e.target.closest ? e.target.closest("[data-bmv]") : null;
+            if (!b || !el.contains(b)) return;
+            const act = b.getAttribute("data-bmv");
+            if (act === "back") {
+                try { if (web && typeof web.canGoBack === "function" && web.canGoBack()) web.goBack(); } catch (e) {}
+            } else if (act === "forward") {
+                try { if (web && typeof web.canGoForward === "function" && web.canGoForward()) web.goForward(); } catch (e) {}
+            } else if (act === "reload") {
+                hideFail();
+                if (!canEmbed) { showFail("当前环境不支持在思源内嵌打开网页，请点击下方按钮用浏览器打开"); return; }
+                showMask();
+                try { if (typeof web.reload === "function") web.reload(); else if (typeof web.loadURL === "function") web.loadURL(curUrl); } catch (e) {}
+            } else if (act === "retry") {
+                hideFail();
+                if (!canEmbed) { showFail("当前环境不支持在思源内嵌打开网页，请点击下方按钮用浏览器打开"); return; }
+                load(curUrl, true);
+            } else if (act === "external") {
+                let target = curUrl || url;
+                try { if (web && typeof web.getURL === "function" && web.getURL()) target = web.getURL(); } catch (e) {}
+                openExternalUrl(target);
+            }
+        };
+        el.addEventListener("click", onClick);
+        const onNav = (e) => {
+            const d = e && e.detail;
+            if (!d || String(d.id) !== String(bmId)) return;
+            const next = normalizeBookmarkUrl(d.url);
+            if (!next || next === curUrl) return;
+            curUrl = next;
+            if (!canEmbed) { updateUrl(next); return; }
+            hideFail();
+            load(next, false);
+        };
+        window.addEventListener("swh-bm-nav", onNav);
+        this._bmViews = this._bmViews || new Map();
+        this._bmViews.set(el, { onNav, web, onClick });
+    }
+
+    unmountBookmarkTab(el) {
+        const rec = this._bmViews && this._bmViews.get(el);
+        if (rec) {
+            window.removeEventListener("swh-bm-nav", rec.onNav);
+            try { if (rec.web && typeof rec.web.stop === "function") rec.web.stop(); } catch (e) {}
+            this._bmViews.delete(el);
+        }
+        if (el) el.innerHTML = "";
     }
 
     /* 关闭所有页签后自动打开个人主页：最后一个关掉的是个人主页时不执行
@@ -1357,13 +2410,67 @@ class SwcHomepage extends Plugin {
         }
     }
 
+    openReader(bookId) {
+        try {
+            openTab({
+                app: this.app,
+                custom: { id: READER_TAB_ID, icon: "swrBook", title: "书房", data: {} },
+                removeCurrentTab: false
+            });
+        } catch (e) {
+            showMessage("打开书房失败：请确认已安装并启用「书房」插件", 3200, "error");
+            return;
+        }
+        if (bookId) this.revealReaderBook(bookId);
+    }
+
+    /* 书房目前没有对外深链参数：打开页签后，等书架渲染出来再点对应书封（只点当前可见页签） */
+    revealReaderBook(bookId) {
+        let tries = 0;
+        const tick = () => {
+            if (this._unloaded) return;
+            const all = Array.from(document.querySelectorAll('.swr-root [data-act="open-book"]'))
+                .filter((n) => n.dataset && String(n.dataset.id) === String(bookId));
+            const hit = all.find((n) => n.getClientRects().length > 0);
+            if (hit) { try { hit.click(); } catch (e) { /* ignore */ } return; }
+            if (++tries < 26) setTimeout(tick, 130);
+        };
+        setTimeout(tick, 220);
+    }
+
+    /* 跳转到书房「读书笔记」并定位高亮对应想法 */
+    openReaderIdea(markId) {
+        if (markId) {
+            window.__swcReaderPendingNote = { markId: String(markId), ts: Date.now() };
+        }
+        try {
+            openTab({
+                app: this.app,
+                custom: { id: READER_TAB_ID, icon: "swrBook", title: "书房", data: {} },
+                removeCurrentTab: false
+            });
+        } catch (e) {
+            showMessage("打开书房失败：请确认已安装并启用「书房」插件", 3200, "error");
+            return;
+        }
+        if (!markId) return;
+        const fire = () => {
+            if (this._unloaded) return;
+            window.dispatchEvent(new CustomEvent("swc-reader:reveal-note", { detail: { markId: String(markId) } }));
+        };
+        setTimeout(fire, 60);
+        setTimeout(() => {
+            if (window.__swcReaderPendingNote && String(window.__swcReaderPendingNote.markId) === String(markId)) fire();
+        }, 280);
+    }
+
     focusSearch() {
         this.hubs.forEach((h) => h.focusSearch());
     }
 
-    mountTab(element) {
+    mountTab(element, viewScope) {
         element.innerHTML = `<div class="swh-root"><div class="swh-dash is-bare"><div class="swh-center"><div class="swh-loading">${ICON.logo}<span>正在整理你的主页…</span></div></div></div></div>`;
-        const hub = new Hub(this, element);
+        const hub = new Hub(this, element, viewScope);
         this.hubs.push(hub);
         hub.mount();
     }
@@ -1584,6 +2691,7 @@ class SwcHomepage extends Plugin {
         clearTimeout(this._launchTimer);
         clearInterval(this._themeTimer);
         clearInterval(this._usageTimer);
+        clearInterval(this._wxTimer);
         if (this._onWs) this.eventBus.off("ws-main", this._onWs);
         clearTimeout(this._tabActTimer);
         if (this._onLinkedActivate) {
@@ -1608,9 +2716,11 @@ class SwcHomepage extends Plugin {
  * ================================================================== */
 
 class Hub {
-    constructor(plugin, el) {
+    constructor(plugin, el, viewScope) {
         this.plugin = plugin;
         this.el = el;
+        this.viewScope = viewScope === "dock" ? "dock" : "main";
+        this._cardsScope = this.viewScope;
         this.page = "home";
         this.loaded = false;
         this.loading = false;
@@ -1621,6 +2731,11 @@ class Hub {
         this.ui = {
             cal: { y: now.getFullYear(), m: now.getMonth() },
             search: { q: "", items: [], open: false, active: -1, loading: false, error: "" },
+            bm: { q: "", group: "all", sort: "custom" },
+            reader: { tab: "books" },
+            subs: { y: now.getFullYear(), m: now.getMonth(), sort: "date", filter: "all" },
+            todo: { filter: "today", date: "today", q: "", imp: false },
+            note: { filter: "all", q: "" },
             pick: { q: "", items: [], group: "default", mode: "pin", active: 0, loading: false, pending: false }
         };
         this.data = {
@@ -1630,7 +2745,9 @@ class Hub {
             nodes: nodesEmpty(),
             heat: {},
             spaces: [],
-            gallery: galleryEmpty()
+            reader: readerEmpty(),
+            gallery: galleryEmpty(),
+            weather: normalizeWeather(this.plugin.weather)
         };
         this._galleryIdx = 0;
         this._gallerySpotIdx = 0;
@@ -1638,8 +2755,10 @@ class Hub {
         this._docs = new Map();
         this.draftNote = "";
         this.draftTodo = "";
+        this.draftTodoPage = "";
         this._capTab = "note";
         this._capText = "";
+        this._cardsTab = "normal";
         this.ctxEl = null;
         this.focus = { running: false, mode: "count", elapsed: 0 };
         this._ftimer = null;
@@ -1656,6 +2775,33 @@ class Hub {
         this._pickTimer = null;
         this._clock = null;
         this._renderKey = "";
+    }
+
+    /* 卡片显示配置：主页页签与思源侧栏（Dock）各自独立 */
+    cardsScope() {
+        return this._cardsScope === "dock" ? "dock" : "main";
+    }
+
+    getCardState(scope) {
+        const cfg = this.plugin.config;
+        const isDock = (scope || this.viewScope) === "dock";
+        const hiddenKey = isDock ? "dockHiddenCards" : "hiddenCards";
+        const cardKey = isDock ? "dockCardOrder" : "cardOrder";
+        const railKey = isDock ? "dockRailOrder" : "railOrder";
+        if (!Array.isArray(cfg[hiddenKey])) cfg[hiddenKey] = (cfg.hiddenCards || []).slice();
+        if (!Array.isArray(cfg[cardKey])) cfg[cardKey] = (cfg.cardOrder || CARD_KEYS).slice();
+        if (!Array.isArray(cfg[railKey])) cfg[railKey] = (cfg.railOrder || RAIL_KEYS).slice();
+        return {
+            isDock,
+            hidden: cfg[hiddenKey],
+            cardOrder: normalizeOrder(cfg[cardKey], CARD_KEYS),
+            railOrder: normalizeOrder(cfg[railKey], RAIL_KEYS),
+            has: (k) => cfg[hiddenKey].includes(k),
+            setHidden: (arr) => { cfg[hiddenKey] = arr; },
+            addHidden: (k) => { if (!cfg[hiddenKey].includes(k)) cfg[hiddenKey] = cfg[hiddenKey].concat(k); },
+            removeHidden: (k) => { cfg[hiddenKey] = cfg[hiddenKey].filter((x) => x !== k); },
+            setOrder: (isRail, arr) => { cfg[isRail ? railKey : cardKey] = arr; }
+        };
     }
 
     mount() {
@@ -1685,6 +2831,8 @@ class Hub {
         clearInterval(this._ftimer);
         clearInterval(this._galleryTimer);
         this._galleryTimer = null;
+        if (this._masonryRO) { this._masonryRO.disconnect(); this._masonryRO = null; }
+        if (this._masonryRaf) { cancelAnimationFrame(this._masonryRaf); this._masonryRaf = 0; }
         this.flushFocus(true);
         this.unbind();
         this.closeDD();
@@ -1716,8 +2864,20 @@ class Hub {
             if (!t || !t.dataset) return;
             if (t.dataset.filter === "q") { this.onSearchInput(t.value); return; }
             if (t.dataset.draft === "note") { this.draftNote = t.value; return; }
-            if (t.dataset.draft === "note-page") { this.draftNotePage = t.value; return; }
+            if (t.dataset.draft === "note-page") {
+                this.draftNotePage = t.value;
+                const box = t.closest && t.closest(".swh-notecompose");
+                const cnt = box && box.querySelector("[data-notecount]");
+                if (cnt) cnt.textContent = `${t.value.length}/2000`;
+                return;
+            }
             if (t.dataset.draft === "todo") { this.draftTodo = t.value; return; }
+            if (t.dataset.draft === "todo-page") { this.draftTodoPage = t.value; return; }
+            if (t.dataset.todoEdit !== undefined) { this.todoEditText = t.value; return; }
+            if (t.dataset.noteEdit !== undefined) { this.noteEditText = t.value; return; }
+            if (t.dataset.noteQ !== undefined) { const ui = this.noteUI(); ui.q = t.value; this.refreshNotesPage(); return; }
+            if (t.dataset.todoQ !== undefined) { const ui = this.todoUI(); ui.q = t.value; this.refreshTodoPage(); return; }
+            if (t.dataset.bmQ !== undefined) { this.ui.bm.q = t.value; this.refreshBookmarksPage(); return; }
             if (t.dataset.set) this.onSettingInput(t);
         };
         this._onChange = (e) => {
@@ -1729,6 +2889,8 @@ class Hub {
             if (this.detached) return;
             const t = e.target;
             if (e.key === "Escape") {
+                if (t && t.dataset && t.dataset.todoEdit !== undefined) { this.cancelTodoEdit(); e.stopPropagation(); return; }
+                if (t && t.dataset && t.dataset.noteEdit !== undefined) { this.cancelNoteEdit(); e.stopPropagation(); return; }
                 if (this.modalEl) { this.closeModal(); e.stopPropagation(); return; }
                 if (this.ddEl) { this.closeDD(); e.stopPropagation(); return; }
                 if (this.ui.search.open) { this.closeSearchPop(); e.stopPropagation(); }
@@ -1760,6 +2922,21 @@ class Hub {
             if (t && t.dataset && t.dataset.draft === "todo" && e.key === "Enter") {
                 e.preventDefault();
                 this.addTodo();
+                return;
+            }
+            if (t && t.dataset && t.dataset.draft === "todo-page" && e.key === "Enter") {
+                e.preventDefault();
+                this.addTodoPage();
+                return;
+            }
+            if (t && t.dataset && t.dataset.todoEdit !== undefined && e.key === "Enter") {
+                e.preventDefault();
+                this.saveTodoEdit();
+                return;
+            }
+            if (t && t.dataset && t.dataset.noteEdit !== undefined && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                this.saveNoteEdit();
                 return;
             }
             if (t && t.dataset && t.dataset.set && e.key === "Enter" && t.tagName === "INPUT") {
@@ -1795,15 +2972,15 @@ class Hub {
                 return;
             }
             if (e.key === "Escape" && this.ctxEl) { this.closeCtx(); e.stopPropagation(); return; }
-            if (e.key === "Escape" && this.modalEl) {
-                e.stopPropagation();
-                this.closeModal();
-                return;
-            }
             if (e.key === "Escape" && this.ddEl) {
                 e.preventDefault();
                 e.stopPropagation();
                 this.closeDD();
+                return;
+            }
+            if (e.key === "Escape" && this.modalEl) {
+                e.stopPropagation();
+                this.closeModal();
                 return;
             }
             const key = (e.key || "").toLowerCase();
@@ -1818,10 +2995,14 @@ class Hub {
                 this.openCapture();
                 return;
             }
-            if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-4]$/.test(key)) {
+            if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(key)) {
                 if (!this.isVisible() || this.isTyping() || this.modalEl) return;
-                e.preventDefault();
-                this.go(["home", "quick", "notes", "settings"][parseInt(key, 10) - 1]);
+                const seq = this.navItems();
+                const ni = parseInt(key, 10) - 1;
+                if (ni >= 0 && ni < seq.length) {
+                    e.preventDefault();
+                    this.go(seq[ni].key);
+                }
             }
         };
         this._onCtxMenu = (e) => {
@@ -1854,7 +3035,12 @@ class Hub {
         this._onDragEnd = () => this.clearDrag();
         this._onKey = (e) => this._onKeydown(e);
 
+        this._onImgErr = (e) => {
+            const img = e.target;
+            if (img && img.classList && (img.classList.contains("swh-bm__fav") || img.classList.contains("swh-rbook__img"))) img.classList.add("is-bad");
+        };
         this.el.addEventListener("click", this._onClick);
+        this.el.addEventListener("error", this._onImgErr, true);
         this.el.addEventListener("input", this._onInput);
         this.el.addEventListener("change", this._onChange);
         this.el.addEventListener("keydown", this._onKey);
@@ -1871,27 +3057,55 @@ class Hub {
         };
         document.addEventListener("scroll", this._onDocScroll, true);
         window.addEventListener("resize", this._onResize);
-        /* 圆点进度：滚动时高亮，停止 1 秒后淡化（不隐藏） */
+        /* 圆点进度：滚动时高亮，停止 1 秒后淡化（不隐藏）；在其他页面滚动时也触发重绘以隐藏 */
         this._onScrollMark = (e) => {
             const t = e && e.target;
-            if (t && t !== document && t.nodeType === 1 && !t.closest(".swh-body,.swh-railcard")) return;
+            if (t && t !== document && t.nodeType === 1 && !t.closest(".swh-body,.swh-railcard")) {
+                this.scheduleScrollMark();
+                return;
+            }
             this._smActive = Date.now() + 1000;
             clearTimeout(this._smHideT);
             this._smHideT = setTimeout(() => { this._smActive = 0; if (!this.detached) this.scheduleScrollMark(); }, 1000);
             this.scheduleScrollMark();
         };
         this._onResizeMark = () => this.scheduleScrollMark();
+        this._onTabMarkClick = (e) => {
+            const t = e.target;
+            if (!(t && t.closest && t.closest(".layout-tab-bar .item, .layout__dock .dock__item, .b3-list-item"))) return;
+            this.scheduleScrollMark();
+            clearTimeout(this._tabMarkT);
+            this._tabMarkT = setTimeout(() => { if (!this.detached) this.scheduleScrollMark(); }, 180);
+        };
         document.addEventListener("scroll", this._onScrollMark, true);
+        document.addEventListener("click", this._onTabMarkClick, true);
         window.addEventListener("resize", this._onResizeMark);
         if (typeof MutationObserver !== "undefined") {
-            this._scObs = new MutationObserver(() => this.scheduleScrollMark());
-            this._scObs.observe(document.body, { childList: true });
+            /* 监听弹窗挂载与 class/style 变化（思源 .b3-dialog 先挂到 body，稍后才加 --open 类）；同时监听页签切换 */
+            this._scObs = new MutationObserver((muts) => {
+                for (const m of muts) {
+                    const t = m.target;
+                    if (m.type === "childList") {
+                        if (t === document.body || (t && t.nodeType === 1 && (t.id === "dialogContainer" || (t.closest && t.closest("#dialogContainer,.b3-dialog")) || t === this.el || (t.contains && t.contains(this.el)) || (t.matches && t.matches(".layout-tab-bar,.layout-tab-container"))))) {
+                            this.scheduleScrollMark();
+                            break;
+                        }
+                    } else if (t && t.nodeType === 1) {
+                        if (t === document.body || (t.matches && t.matches(".b3-dialog,.b3-dialog__scrim,.b3-menu,.protyle-hint")) || (t.closest && t.closest(".b3-dialog,.b3-menu")) || t === this.el || (t.contains && t.contains(this.el)) || (t.matches && t.matches(".layout-tab-bar .item,.layout-tab-container,.layout-tab"))) {
+                            this.scheduleScrollMark();
+                            break;
+                        }
+                    }
+                }
+            });
+            this._scObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
         }
         this.scheduleScrollMark();
     }
 
     unbind() {
         this.el.removeEventListener("click", this._onClick);
+        if (this._onImgErr) this.el.removeEventListener("error", this._onImgErr, true);
         this.el.removeEventListener("input", this._onInput);
         this.el.removeEventListener("change", this._onChange);
         this.el.removeEventListener("keydown", this._onKey);
@@ -1910,6 +3124,11 @@ class Hub {
             this._onScrollMark = null;
             this._onResizeMark = null;
         }
+        if (this._onTabMarkClick) {
+            document.removeEventListener("click", this._onTabMarkClick, true);
+            this._onTabMarkClick = null;
+        }
+        if (this._tabMarkT) { clearTimeout(this._tabMarkT); this._tabMarkT = 0; }
         if (this._scObs) { this._scObs.disconnect(); this._scObs = null; }
         if (this._smHideT) { clearTimeout(this._smHideT); this._smHideT = 0; }
         this._smActive = 0;
@@ -1925,6 +3144,38 @@ class Hub {
             const r = this.el.getBoundingClientRect();
             return r.width > 0 && r.height > 0 && this.el.offsetParent !== null;
         } catch (e) { return false; }
+    }
+
+    /* 主页是否位于当前可见页签（而非被其他页签/浮层盖住）；用于隐藏挂在 body 上的滚动圆点 */
+    isFrontVisible() {
+        try {
+            if (!this.el || !this.el.getClientRects().length) return false;
+            const cs = getComputedStyle(this.el);
+            if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") <= 0) return false;
+            const r = this.el.getBoundingClientRect();
+            const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+            const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+            if (r.width < 40 || r.height < 120 || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) return false;
+            const xs = [
+                r.left + r.width / 2,
+                r.left + Math.min(r.width - 24, Math.max(24, r.width * 0.35))
+            ];
+            const ys = [
+                r.top + r.height / 2,
+                r.top + Math.min(r.height - 24, Math.max(24, 120))
+            ];
+            for (const x of xs) {
+                for (const y of ys) {
+                    const px = Math.min(vw - 2, Math.max(2, Math.round(x)));
+                    const py = Math.min(vh - 2, Math.max(2, Math.round(y)));
+                    const hit = document.elementFromPoint(px, py);
+                    if (hit && (hit === this.el || this.el.contains(hit))) return true;
+                }
+            }
+            return false;
+        } catch (e) {
+            return true;
+        }
     }
 
     isTyping() {
@@ -1958,13 +3209,21 @@ class Hub {
 
     go(page) {
         if (!page) return;
+        if (page === "subscriptions" && this.plugin.cardLocked("subscriptions")) {
+            this.openLicense("subscriptions");
+            return;
+        }
         this.page = page;
+        this.todoEditId = "";
+        this.todoEditText = "";
+        this.noteEditId = "";
+        this.noteEditText = "";
         this.closeSearchPop();
         this.render();
         this.el.scrollTop = 0;
         const body = this.el.querySelector(".swh-body");
         if (body) body.scrollTop = 0;
-        if (page === "settings") { this.refreshGalleryState(); this.refreshProjectState(); }
+        if (page === "settings") { this.refreshGalleryState(); this.refreshProjectState(); this.refreshReaderState(); }
     }
 
     /* ---------------- 数据加载 ---------------- */
@@ -1976,13 +3235,14 @@ class Hub {
         try {
             const now = new Date();
             this.now = now;
-            const [recent, stats, dots, nodes, heat, spaces, gallery] = await Promise.all([
+            const [recent, stats, dots, nodes, heat, spaces, reader, gallery] = await Promise.all([
                 this.fetchRecent().catch(() => this.data.recent),
                 this.fetchStats().catch(() => this.data.stats),
                 this.fetchMonthDots(this.ui.cal.y, this.ui.cal.m).catch(() => this.data.dots),
                 this.fetchNodes().catch(() => this.data.nodes),
                 this.fetchHeat().catch(() => this.data.heat),
                 this.fetchSpaces().catch(() => this.data.spaces),
+                this.fetchReader().catch(() => this.data.reader),
                 this.fetchGallery().catch(() => this.data.gallery)
             ]);
             if (this.detached) return;
@@ -1992,6 +3252,7 @@ class Hub {
             this.data.nodes = nodes || { items: [], overdue: 0, soon: 0, docs: 0 };
             this.data.heat = heat || {};
             this.data.spaces = spaces || [];
+            this.data.reader = reader || readerEmpty();
             this.data.gallery = gallery || galleryEmpty();
             // 最近查看时间也计入「上次打开」，常用文档里据此判断多少天没点开
             const seen = this.plugin.seen || (this.plugin.seen = {});
@@ -2013,7 +3274,158 @@ class Hub {
         }
         if (this.detached) return;
         this.render();
+        this.refreshWeather(false);
         if (this._again) { this._again = false; this.load(); }
+    }
+
+    /* 城市地理编码：Open-Meteo（精确匹配城市名，自动尝试去掉市/县/区后缀），
+       找不到时回退 OpenStreetMap Nominatim，覆盖「都江堰」「稻城」这类区县 */
+    async geocodeWeatherCity(city) {
+        const trimCity = (s) => String(s || "").trim().replace(/(市|县|区)$/u, "");
+        const trimRegion = (s) => String(s || "").trim().replace(/(省|市)$/u, "");
+        const variants = [];
+        const addVariant = (q) => {
+            const v = String(q || "").trim();
+            if (v && !variants.includes(v)) variants.push(v);
+        };
+        addVariant(city);
+        addVariant(city.replace(/(特别行政区|自治区|自治州|地区|市|县|区|旗|盟|州)$/u, ""));
+        for (const q of variants) {
+            const res = await wxFetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=zh&format=json`, 8000);
+            if (!res.ok) {
+                if (res.status >= 500) throw new Error(`城市查询失败（${res.status}）`);
+                continue;
+            }
+            const geo = await res.json();
+            const g = geo && Array.isArray(geo.results) ? geo.results[0] : null;
+            if (!g) continue;
+            const lat = Number(g.latitude);
+            const lon = Number(g.longitude);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+            const place = trimCity(g.name || q) || trimCity(q) || trimCity(city) || city;
+            const parts = [];
+            if (g.admin1) {
+                const r = trimRegion(g.admin1);
+                if (r && r !== place) parts.push(r);
+            }
+            if (g.country && g.country !== "中国" && g.country !== place) parts.push(String(g.country));
+            return { place, region: parts.slice(0, 2).join(" · ").slice(0, 60), lat, lon, source: "open-meteo" };
+        }
+        // Open-Meteo 未收录时回退 Nominatim（只查一次，低频率）
+        try {
+            const res = await wxFetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(city)}&format=jsonv2&limit=1&accept-language=zh-CN&addressdetails=1`, 7000);
+            if (res.ok) {
+                const arr = await res.json();
+                const it = Array.isArray(arr) ? arr[0] : null;
+                const lat = Number(it && it.lat);
+                const lon = Number(it && it.lon);
+                if (it && Number.isFinite(lat) && Number.isFinite(lon)) {
+                    const ad = it.address || {};
+                    const rawPlace = it.name || ad.city || ad.town || ad.county || ad.village || ad.municipality || city;
+                    const place = trimCity(rawPlace) || trimCity(city) || city;
+                    const parts = [];
+                    const st = trimRegion(ad.state || ad.province || ad.region || "");
+                    if (st && st !== place) parts.push(st);
+                    if (ad.country && ad.country !== "中国" && ad.country !== place) parts.push(String(ad.country));
+                    return { place, region: parts.slice(0, 2).join(" · ").slice(0, 60), lat, lon, source: "osm" };
+                }
+            }
+        } catch (e) {
+            // 已确认 Open-Meteo 可访问，只是区县名没匹配上；不要让 Nominatim 的慢/失败盖过「未找到」
+        }
+        throw new Error(`未找到「${city}」，换个城市名试试`);
+    }
+
+    /* 天气：Open-Meteo 免费接口（地理编码 + 当前/4 日预报），30 分钟缓存，可手动刷新 */
+    async refreshWeather(force = false) {
+        if (this.detached) return null;
+        const cfg = this.plugin.config || {};
+        const city = String(cfg.weatherCity || WEATHER_DEFAULT_CITY).trim() || WEATHER_DEFAULT_CITY;
+        const rawPrev = this.data.weather || this.plugin.weather;
+        const prev = normalizeWeather(rawPrev);
+        const fresh = !!(prev.current && prev.city === city && prev.updatedAt && (Date.now() - prev.updatedAt < WEATHER_TTL));
+        if (!force && fresh) return prev;
+        if (!force && rawPrev && rawPrev.loading && rawPrev.city === city) return prev;
+        const seq = (this._wxSeq || 0) + 1;
+        this._wxSeq = seq;
+        if (prev.city !== city) {
+            prev.city = city;
+            prev.place = "";
+            prev.region = "";
+            prev.current = null;
+            prev.daily = [];
+            prev.updatedAt = 0;
+            prev.error = "";
+        }
+        const loading = Object.assign({}, prev, { city, loading: true, error: "" });
+        this.data.weather = loading;
+        this.plugin.weather = loading;
+        this.render();
+        try {
+            const geo = await this.geocodeWeatherCity(city);
+            const { place, region, lat, lon } = geo;
+            const wxUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4`;
+            const wxRes = await wxFetch(wxUrl, 10000);
+            if (!wxRes.ok) throw new Error(`天气更新失败（${wxRes.status}）`);
+            const wx = await wxRes.json();
+            const cur = wx && wx.current ? wx.current : {};
+            const d = wx && wx.daily ? wx.daily : {};
+            const times = Array.isArray(d.time) ? d.time : [];
+            const daily = times.map((t, i) => {
+                const mx = numOrNull(Array.isArray(d.temperature_2m_max) ? d.temperature_2m_max[i] : null);
+                const mn = numOrNull(Array.isArray(d.temperature_2m_min) ? d.temperature_2m_min[i] : null);
+                if (mx === null || mn === null) return null;
+                const pop = numOrNull(Array.isArray(d.precipitation_probability_max) ? d.precipitation_probability_max[i] : null);
+                return {
+                    date: String(t || ""),
+                    code: Math.round(numOrNull(Array.isArray(d.weather_code) ? d.weather_code[i] : null) ?? 0),
+                    max: Math.round(mx),
+                    min: Math.round(mn),
+                    pop: pop === null ? null : Math.round(pop)
+                };
+            }).filter(Boolean).slice(0, 4);
+            const temp = numOrNull(cur.temperature_2m);
+            if (temp === null) throw new Error("天气数据不完整");
+            const feels = numOrNull(cur.apparent_temperature);
+            const humidity = numOrNull(cur.relative_humidity_2m);
+            const wind = numOrNull(cur.wind_speed_10m);
+            const out = {
+                city,
+                place,
+                region,
+                geoSource: geo.source || "",
+                lat,
+                lon,
+                current: {
+                    temp: Math.round(temp),
+                    feels: feels === null ? null : Math.round(feels),
+                    humidity: humidity === null ? null : Math.round(humidity),
+                    wind: wind === null ? null : Math.round(wind),
+                    code: Math.round(numOrNull(cur.weather_code) ?? 0),
+                    isDay: cur.is_day !== 0
+                },
+                daily,
+                updatedAt: Date.now(),
+                error: "",
+                loading: false
+            };
+            if (this.detached || seq !== this._wxSeq) return out;
+            this.data.weather = out;
+            this.plugin.weather = out;
+            this.plugin.saveWeather();
+            this.render();
+            return out;
+        } catch (e) {
+            if (this.detached || seq !== this._wxSeq) return prev;
+            const msg = (e && e.name === "AbortError")
+                ? "天气服务响应超时，稍后再试"
+                : ((e && e.name === "TypeError") ? "网络连接失败，稍后再试" : ((e && e.message) || "天气获取失败"));
+            const fail = Object.assign({}, prev, { city, loading: false, error: msg });
+            this.data.weather = fail;
+            this.plugin.weather = fail;
+            this.render();
+            return fail;
+        }
     }
 
     /* 光影图库联动：读图库目录和收藏/标签元数据（只读，不改图库任何数据） */
@@ -2028,6 +3440,123 @@ class Hub {
             }
         } catch (e) { /* 读不到插件清单时按启用处理，避免误隐藏 */ }
         return true;
+    }
+
+    /* 书房联动：只读 books.json / stats.json，封面走书房静态目录；不改书房数据 */
+    async fetchReader() {
+        if (!(await this.pluginEnabled("swc-reader"))) return Object.assign(readerEmpty(), { pluginOn: false });
+        const readJson = async (path) => {
+            try {
+                const res = await fetch("/api/file/getFile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+                if (!res || !res.ok) return null;
+                const txt = await res.text();
+                return JSON.parse(txt);
+            } catch (e) { return null; }
+        };
+        const raw = await readJson(READER_BOOKS_PATH);
+        const arr = raw && Array.isArray(raw.books) ? raw.books : [];
+        const books = arr.filter((x) => x && x.id && x.title).map((x) => {
+            const title = String(x.title).trim() || "未命名";
+            const author = String(x.author || "").trim();
+            const base = String(x.cover || "").split("/").pop();
+            const full = Number(x.progress && x.progress.p);
+            const pct = x.status === "finished" ? 100 : (Number.isFinite(full) ? Math.max(0, Math.min(100, full)) : 0);
+            const status = x.status === "finished" ? "finished" : (pct > 0 || x.status === "reading" ? "reading" : "unread");
+            return {
+                id: String(x.id), title: title.slice(0, 120), author: author.slice(0, 60),
+                format: String(x.format || "BOOK").toUpperCase().slice(0, 8),
+                status, pct: Math.round(pct * 10) / 10,
+                fav: !!x.fav,
+                lastReadAt: Number(x.lastReadAt) || 0,
+                addedAt: Number(x.addedAt) || 0,
+                cover: base ? `${READER_URL_PREFIX}/covers/${encodeURIComponent(base)}?v=${encodeURIComponent(String(x.updatedAt || x.addedAt || 0).slice(-6))}` : ""
+            };
+        });
+        // 在读优先，其次按最近阅读 / 加入时间；卡片最多铺 24 本，轮播用
+        books.sort((a, b) => (Number(b.status === "reading") - Number(a.status === "reading")) || ((b.lastReadAt || b.addedAt) - (a.lastReadAt || a.addedAt)));
+        const [stats, marksRaw] = await Promise.all([readJson(READER_STATS_PATH), readJson(READER_MARKS_PATH)]);
+        const todayMin = Math.max(0, Math.round(Number(stats && stats.days && stats.days[fmtDateKey(new Date())]) || 0));
+        const bookTitles = new Map(books.map((b) => [b.id, b.title]));
+        const marksArr = marksRaw && Array.isArray(marksRaw.marks) ? marksRaw.marks : [];
+        const ideas = marksArr
+            .filter((m) => m && m.id && String(m.note || "").trim())
+            .map((m) => {
+                const bookId = String(m.bookId || "");
+                return {
+                    id: String(m.id),
+                    bookId,
+                    bookTitle: bookTitles.get(bookId) || "未知书籍",
+                    text: String(m.text || "").trim().replace(/\s+/g, " ").slice(0, 140),
+                    note: String(m.note || "").trim().slice(0, 240),
+                    color: READER_HL_COLORS[m.color] ? m.color : "yellow",
+                    time: Number(m.updatedAt || m.createdAt) || 0
+                };
+            })
+            .sort((a, b) => b.time - a.time);
+        return {
+            books: books.slice(0, 24),
+            ideas: ideas.slice(0, 12),
+            total: books.length,
+            reading: books.filter((b) => b.status === "reading").length,
+            finished: books.filter((b) => b.status === "finished").length,
+            todayMin,
+            ideaTotal: ideas.length,
+            markTotal: marksArr.length,
+            exists: !!raw,
+            pluginOn: true
+        };
+    }
+
+    async refreshReaderState() {
+        const on = await this.pluginEnabled("swc-reader");
+        if (this.detached) return;
+        const cur = !(this.data.reader && this.data.reader.pluginOn === false);
+        if (cur === on) return;
+        if (on) {
+            try { this.data.reader = await this.fetchReader(); } catch (e) { this.data.reader = readerEmpty(); }
+        } else {
+            this.data.reader = Object.assign(readerEmpty(), { pluginOn: false });
+        }
+        if (!this.detached) this.render();
+    }
+
+    async toggleReaderCard(scope) {
+        const on = await this.pluginEnabled("swc-reader");
+        if (this.detached) return;
+        const cardState = this.getCardState(scope || this.cardsScope());
+        if (!on) {
+            this.data.reader = Object.assign(readerEmpty(), { pluginOn: false });
+            showMessage("未启用或未下载书房插件，请先启用或下载后再打开卡片", 2800);
+            if (this.page === "settings") this.render();
+            return;
+        }
+        // 书房停用期间卡片是临时隐藏的（不写入 hiddenCards），重新启用后第一次点击直接打开
+        const visible = !cardState.has("reader") && !(this.data.reader && this.data.reader.pluginOn === false);
+        if (!visible) {
+            cardState.removeHidden("reader");
+            if (!this.data.reader) this.data.reader = readerEmpty();
+            this.data.reader.pluginOn = true;
+            this.plugin.saveConfigNow();
+            showMessage("已打开「书房」卡片", 1600);
+            this.fetchReader().then((rd) => {
+                if (this.detached) return;
+                this.data.reader = rd || readerEmpty();
+                this.render();
+            }).catch(() => { this.render(); });
+            this.render();
+        } else {
+            cardState.addHidden("reader");
+            this.plugin.saveConfigNow();
+            this.render();
+        }
+    }
+
+    refreshReaderCard() {
+        this.fetchReader().then((rd) => {
+            if (this.detached) return;
+            this.data.reader = rd || readerEmpty();
+            this.render();
+        }).catch(() => {});
     }
 
     async refreshGalleryState() {
@@ -2056,12 +3585,11 @@ class Hub {
         if (!this.detached) this.render();
     }
 
-    async toggleProjectCard() {
+    async toggleProjectCard(scope) {
         if (this.plugin.cardLocked("project")) { this.openLicense("project"); return; }
         const on = await this.pluginEnabled("swc-project-hub");
         if (this.detached) return;
-        const cfg = this.plugin.config;
-        const hidden = (cfg.hiddenCards || []).slice();
+        const cardState = this.getCardState(scope || this.cardsScope());
         if (!on) {
             this.data.nodes = Object.assign(nodesEmpty(), { pluginOn: false });
             showMessage("未启用或未下载项目管家插件，请先启用或下载后再打开卡片", 2800);
@@ -2069,9 +3597,9 @@ class Hub {
             return;
         }
         // 目标插件停用期间卡片是「临时隐藏」的（未写入 hiddenCards），重新启用后第一次点击应当直接打开
-        const visible = !hidden.includes("project") && !(this.data.nodes && this.data.nodes.pluginOn === false);
+        const visible = !cardState.has("project") && !(this.data.nodes && this.data.nodes.pluginOn === false);
         if (!visible) {
-            cfg.hiddenCards = hidden.filter((k) => k !== "project");
+            cardState.removeHidden("project");
             if (!this.data.nodes) this.data.nodes = nodesEmpty();
             this.data.nodes.pluginOn = true;
             this.plugin.saveConfigNow();
@@ -2083,28 +3611,26 @@ class Hub {
             }).catch(() => { this.render(); });
             this.render();
         } else {
-            hidden.push("project");
-            cfg.hiddenCards = hidden;
+            cardState.addHidden("project");
             this.plugin.saveConfigNow();
             this.render();
         }
     }
 
-    async toggleGalleryCard() {
+    async toggleGalleryCard(scope) {
         if (this.plugin.cardLocked("gallery")) { this.openLicense("gallery"); return; }
         const on = await this.pluginEnabled("swc-gallery");
         if (this.detached) return;
-        const cfg = this.plugin.config;
-        const hidden = (cfg.hiddenCards || []).slice();
+        const cardState = this.getCardState(scope || this.cardsScope());
         if (!on) {
             this.data.gallery = Object.assign(galleryEmpty(), { pluginOn: false });
             showMessage("未启用或未下载光影图库插件，请先启用或下载后再打开卡片", 2800);
             if (this.page === "settings") this.render();
             return;
         }
-        const visible = !hidden.includes("gallery") && !(this.data.gallery && this.data.gallery.pluginOn === false);
+        const visible = !cardState.has("gallery") && !(this.data.gallery && this.data.gallery.pluginOn === false);
         if (!visible) {
-            cfg.hiddenCards = hidden.filter((k) => k !== "gallery");
+            cardState.removeHidden("gallery");
             if (!this.data.gallery) this.data.gallery = galleryEmpty();
             this.data.gallery.pluginOn = true;
             this.plugin.saveConfigNow();
@@ -2116,8 +3642,7 @@ class Hub {
             }).catch(() => { this.render(); });
             this.render();
         } else {
-            hidden.push("gallery");
-            cfg.hiddenCards = hidden;
+            cardState.addHidden("gallery");
             this.plugin.saveConfigNow();
             this.render();
         }
@@ -2326,7 +3851,7 @@ class Hub {
         if (newBody && keepBody) { newBody.scrollTop = keepBody[0]; newBody.scrollLeft = keepBody[1]; }
         const newRail = this.el.querySelector(".swh-railcard");
         if (newRail && keepRail) { newRail.scrollTop = keepRail[0]; newRail.scrollLeft = keepRail[1]; }
-        const qseg = this.el.querySelector(".swh-qseg");
+        const qseg = this.el.querySelector('[data-card="quick"] .swh-qseg');
         const qon = qseg && qseg.querySelector("button.is-on");
         if (qon) {
             const qr = qseg.getBoundingClientRect();
@@ -2335,8 +3860,55 @@ class Hub {
         }
         this.syncSearchPop();
         this.startGallerySpot();
+        this.syncCardsMasonry();
         this.scheduleScrollMark();
     }
+
+    /* 主栏双列瀑布流：让矮卡片下方的空白能自动由后续卡片填上（保留 wide 整行卡片与拖拽顺序） */
+    syncCardsMasonry() {
+        if (this._masonryRO) { this._masonryRO.disconnect(); this._masonryRO = null; }
+        const grid = this.el && this.el.querySelector(".swh-cards");
+        if (!grid) return;
+        this.layoutCardsMasonry();
+        if (typeof ResizeObserver === "function") {
+            const schedule = () => {
+                if (this._masonryRaf || this.detached) return;
+                this._masonryRaf = requestAnimationFrame(() => {
+                    this._masonryRaf = 0;
+                    if (!this.detached) this.layoutCardsMasonry();
+                });
+            };
+            const ro = new ResizeObserver(schedule);
+            ro.observe(grid);
+            grid.querySelectorAll(":scope > .swh-card").forEach((c) => ro.observe(c));
+            this._masonryRO = ro;
+        }
+    }
+
+    layoutCardsMasonry() {
+        if (this.detached || !this.el) return;
+        const grid = this.el.querySelector(".swh-cards");
+        if (!grid) return;
+        const cs = getComputedStyle(grid);
+        const cols = (cs.gridTemplateColumns || "").split(" ").filter(Boolean).length;
+        const cards = Array.from(grid.querySelectorAll(":scope > .swh-card"));
+        if (cols < 2) {
+            grid.classList.remove("is-masonry");
+            cards.forEach((c) => { c.style.gridRowEnd = ""; });
+            return;
+        }
+        grid.classList.add("is-masonry");
+        const rowH = 4;
+        const vGap = 22;
+        cards.forEach((c) => {
+            const h = c.getBoundingClientRect().height;
+            if (h > 0) {
+                const span = Math.ceil((h + vGap) / rowH);
+                c.style.gridRowEnd = `span ${span}`;
+            }
+        });
+    }
+
 
     /* ---------------- 滚动提示：间隙内的圆点进度（3 段，滑动时不透明、静止时淡化） ---------------- */
     scheduleScrollMark() {
@@ -2354,8 +3926,20 @@ class Hub {
         const sel = ".swh-body,.swh-railcard,.swh-root,.swh-rail,.swh-searchpop,.swh-picklist,.swh-daylist";
         this.el.querySelectorAll(sel).forEach((c) => { c.style.maskImage = ""; c.style.webkitMaskImage = ""; });
         if (!this._smMarks) this._smMarks = new Map();
+        /* 思源原生弹窗/菜单打开、或主页页签不可见时，隐藏圆点，避免浮在弹窗之上 */
+        const visible = (n) => {
+            if (!n || !n.getClientRects().length) return false;
+            const cs = getComputedStyle(n);
+            return cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity || "1") > 0;
+        };
+        const covered = !this.isFrontVisible() || !!Array.from(document.querySelectorAll("#dialogContainer > .dialog--open, .b3-dialog, .b3-dialog--open, .b3-dialog__scrim, .b3-menu, .protyle-hint")).find(visible);
+        if (covered) {
+            this._smMarks.forEach((rec) => { rec.bar.style.opacity = "0"; });
+            return;
+        }
         const live = new Set();
         const vw = window.innerWidth;
+        const inDock = this.viewScope === "dock";
         const accent = (getComputedStyle(this.el).getPropertyValue("--swh-accent") || "").trim() || "#4b55c8";
         const SEG = 3;
         const armed = Date.now() < (this._smActive || 0);
@@ -2395,7 +3979,7 @@ class Hub {
             const hgt = 48;
             /* 主区/右栏圆点放进右侧留白间隙；不压内容 */
             let left;
-            if (c.classList.contains("swh-body")) left = r.right + 8 - 2.5;
+            if (c.classList.contains("swh-body")) left = inDock ? r.right + 10 : r.right + 8 - 2.5;
             else left = r.right + 5;
             const s = rec.bar.style;
             s.display = "flex";
@@ -2413,21 +3997,24 @@ class Hub {
 
     shellHTML() {
         const cfg = this.plugin.config;
+        const cardState = this.getCardState();
+        const isDock = this.viewScope === "dock";
         const projectOff = !!(this.data.nodes && this.data.nodes.pluginOn === false);
-        const railOn = this.page !== "settings" && ["calendar", "usage", "project", "heatmap", "focus"].some((k) => !cfg.hiddenCards.includes(k) && !this.plugin.cardLocked(k) && !(k === "project" && projectOff));
+        const railOn = !isDock && this.page !== "settings" && RAIL_KEYS.some((k) => !cardState.has(k) && !this.plugin.cardLocked(k) && !(k === "project" && projectOff));
         return `
-<div class="swh-root swh-layout--${esc(cfg.layout || "cozy")}" data-amb="${esc(cfg.ambience || "theme")}" data-page="${esc(this.page)}">
+<div class="swh-root" data-view="${isDock ? "dock" : "main"}" data-amb="${esc(cfg.ambience || "theme")}" data-page="${esc(this.page)}">
     <div class="swh-dash${railOn ? "" : " is-norail"}">
         <div class="swh-center">
             <div class="swh-hero">
                 ${this.topbarHTML()}
                 <div class="swh-greet swh-greet--cat">
                     ${this.panelHeadHTML()}
-                    ${cfg.showGreeting ? `<div class="swh-greet__whose">
+                    ${!isDock && cfg.showGreeting && this.page === "home" ? `<div class="swh-greet__whose">
                         <div class="swh-greet__title swh-greet__hello">${esc(this.greetingText())}</div>
                         <div class="swh-greet__sub swh-greet__quote">${esc(this.quoteText())}</div>
                     </div>` : ""}
-                    ${this.petHTML()}
+                    ${this.pageActionsHTML()}
+                    ${isDock ? "" : this.petHTML()}
                 </div>
             </div>
             <section class="swh-panel">
@@ -2436,24 +4023,41 @@ class Hub {
         </div>
         ${railOn ? this.railHTML() : ""}
     </div>
+    ${isDock ? `<div class="swh-docknavfloat">${this.segHTML()}</div>` : ""}
 </div>`;
     }
 
     petHTML() {
         const k = this.plugin.config.pet || "cat";
         if (k === "none") return "";
+        if (k === "weather") return weatherPetHTML(this.data.weather || this.plugin.weather);
         return PET_DOODLES[k] || PET_DOODLES.cat;
     }
 
     topbarHTML() {
         const q = this.ui.search.q || "";
+        if (this.viewScope === "dock") {
+            const now = new Date();
+            const wk = "日一二三四五六"[now.getDay()];
+            const dateLabel = `${now.getMonth() + 1}月${now.getDate()}日 周${wk}`;
+            return `
+<div class="swh-topbar swh-topbar--dock">
+    <div class="swh-docktop">
+        <div class="swh-dockbrand">
+            <span class="swh-topmark" title="个人主页"><i class="swh-topmark__halo" aria-hidden="true"></i><img class="swh-topmark__img" src="/plugins/swc-homepage/brand-glyph.png" alt=""></span>
+            <div class="swh-dockbrand__txt"><b>个人主页</b><span>${esc(dateLabel)}</span></div>
+        </div>
+        ${this.petHTML()}
+    </div>
+</div>`;
+        }
         return `
 <div class="swh-topbar">
     <span class="swh-topmark" title="个人主页"><i class="swh-topmark__halo" aria-hidden="true"></i><img class="swh-topmark__img" src="/plugins/swc-homepage/brand-glyph.png" alt=""></span>
     ${this.segHTML()}
     <div class="swh-search">
         ${ICON.search}
-        <input type="text" data-filter="q" value="${esc(q)}" placeholder="搜索文档标题和内容…" autocomplete="off" spellcheck="false" title="搜索文档标题与内容（${esc(kbdText())}）· 快速捕获 ${esc(isMac() ? "⌘⇧N" : "Ctrl Shift N")} · 切换页面 ${esc(isMac() ? "⌘1–4" : "Ctrl 1–4")}">
+        <input type="text" data-filter="q" value="${esc(q)}" placeholder="搜索文档标题和内容…" autocomplete="off" spellcheck="false" title="搜索文档标题与内容（${esc(kbdText())}）· 快速捕获 ${esc(isMac() ? "⌘⇧N" : "Ctrl Shift N")} · 切换页面 ${esc((isMac() ? "⌘1–" : "Ctrl 1–") + this.navItems().length)}">
         <kbd class="swh-search__kbd">${esc(kbdText())}</kbd>
     </div>
     <div class="swh-tbgroup" role="group" aria-label="顶栏操作">
@@ -2463,9 +4067,21 @@ class Hub {
 </div>`;
     }
 
+    navItems() {
+        const cfg = this.plugin.config;
+        const order = normalizeOrder(cfg.navOrder, NAV_MID_KEYS);
+        const hidden = cfg.hiddenNav || [];
+        const items = [{ key: "home", label: NAV_META.home.label }];
+        order.forEach((k) => {
+            if (!hidden.includes(k) && !(k === "subscriptions" && this.plugin.cardLocked("subscriptions"))) items.push({ key: k, label: NAV_META[k].label });
+        });
+        items.push({ key: "settings", label: NAV_META.settings.label });
+        return items;
+    }
+
     segHTML() {
         const item = (key, label) => `<button type="button" class="${this.page === key ? "is-on" : ""}" data-act="page" data-page="${key}" aria-pressed="${this.page === key ? "true" : "false"}">${label}</button>`;
-        return `<div class="swh-seg swh-navseg" role="group" aria-label="页面切换">${item("home", "总览")}${item("quick", "常用文档")}${item("notes", "随手记")}${item("settings", "设置")}</div>`;
+        return `<div class="swh-seg swh-navseg" role="group" aria-label="页面切换">${this.navItems().map((it) => item(it.key, it.label)).join("")}</div>`;
     }
 
     panelHeadHTML() {
@@ -2473,23 +4089,26 @@ class Hub {
         const stats = this.data.stats;
         let title = "今日总览";
         let sub = "";
-        let right = "";
         if (this.page === "quick") {
             title = "常用文档";
             const gN = this.plugin.quick.groups.length;
             sub = `${this.plugin.quick.items.length} 篇文档${gN ? ` · ${gN} 个自定义分组` : ""} · 拖动条目可排序，或拖到别的分组`;
-            right = `
-<div class="swh-panel__right">
-    <button type="button" class="swh-btn swh-btn--ghost" data-act="group-add">${ICON.folderOpen}<span>新建分组</span></button>
-    <button type="button" class="swh-btn swh-btn--primary" data-act="quick-add">${ICON.plus}<span>添加文档</span></button>
-</div>`;
         } else if (this.page === "notes") {
             title = "随手记";
             const append = cfg.noteMode === "append" && cfg.noteDoc && cfg.noteDoc.id;
             sub = `共 ${this.plugin.notes.items.length} 条 · ${append ? `同时追加到「${esc(cfg.noteDoc.title)}」` : "保存在本地，随思源同步"}`;
+        } else if (this.page === "todos") {
+            title = "今日待办";
+            sub = this.todoPageSubText();
+        } else if (this.page === "bookmarks") {
+            title = "网页书签";
+            sub = this.bookmarksSubText();
+        } else if (this.page === "subscriptions") {
+            title = "订阅管理";
+            sub = this.subsSubText();
         } else if (this.page === "settings") {
             title = "设置";
-            sub = "外观、卡片与记录偏好，改完自动保存";
+            sub = this.viewScope === "dock" ? "外观、天气与卡片偏好，改完自动保存" : "外观、卡片与记录偏好，改完自动保存";
         } else {
             sub = `${esc(this.dateCN())} · 笔记 <b>${this.loaded ? fmtNum(stats.notes) : "—"}</b> 篇 · 今日写作 <b>${this.loaded ? fmtNum(stats.words) : "—"}</b> 字`;
         }
@@ -2497,13 +4116,18 @@ class Hub {
 <div class="swh-panel__head">
     <span class="swh-panel__title">${title}</span>
     <span class="swh-panel__sub">${sub}</span>
-    ${right}
 </div>`;
     }
 
     bodyHTML() {
         if (this.page === "quick") return this.quickPageHTML();
         if (this.page === "notes") return this.notesPageHTML();
+        if (this.page === "todos") return this.todosPageHTML();
+        if (this.page === "bookmarks") return this.bookmarksPageHTML();
+        if (this.page === "subscriptions") {
+            if (this.plugin.cardLocked("subscriptions")) { this.page = "home"; return this.homeHTML(); }
+            return this.subsPageHTML();
+        }
         if (this.page === "settings") return this.settingsHTML();
         return this.homeHTML();
     }
@@ -2516,28 +4140,48 @@ class Hub {
 
     homeHTML() {
         const cfg = this.plugin.config;
-        const hidden = cfg.hiddenCards || [];
+        const cardState = this.getCardState();
+        const hidden = cardState.hidden;
         const makers = {
             quick: () => this.cardQuickHTML(),
             recent: () => this.cardRecentHTML(),
             notes: () => this.cardNotesHTML(),
             todos: () => this.cardTodosHTML(),
             spaces: () => this.cardSpacesHTML(),
-            gallery: () => this.cardGalleryHTML()
+            bookmarks: () => this.cardBookmarksHTML(),
+            reader: () => this.cardReaderHTML(),
+            gallery: () => this.cardGalleryHTML(),
+            subscriptions: () => this.cardSubscriptionsHTML()
         };
-        const order = normalizeOrder(cfg.cardOrder, CARD_KEYS);
+        const order = cardState.cardOrder;
         const wide = cfg.wideCards || [];
         const galleryOff = !!(this.data.gallery && this.data.gallery.pluginOn === false);
         const projectOff = !!(this.data.nodes && this.data.nodes.pluginOn === false);
-        const cards = order.filter((k) => makers[k] && !hidden.includes(k) && !this.plugin.cardLocked(k) && !(k === "gallery" && galleryOff)).map((k) => {
+        const readerOff = !!(this.data.reader && this.data.reader.pluginOn === false);
+        const cards = order.filter((k) => makers[k] && !hidden.includes(k) && !this.plugin.cardLocked(k) && !(k === "gallery" && galleryOff) && !(k === "reader" && readerOff)).map((k) => {
             const html = makers[k]();
             return wide.includes(k) ? html.replace('class="swh-card"', 'class="swh-card swh-card--wide"') : html;
         });
+        if (this.viewScope === "dock") {
+            /* 思源侧栏不显示右侧栏，把原右栏卡片并入单列信息流 */
+            const railMakers = {
+                weather: () => this.weatherHTML(),
+                calendar: () => this.calendarHTML(),
+                usage: () => this.usageHTML(),
+                heatmap: () => this.heatmapHTML(),
+                project: () => this.nodesHTML(),
+                focus: () => this.focusHTML()
+            };
+            cardState.railOrder.forEach((k) => {
+                if (!railMakers[k] || hidden.includes(k) || this.plugin.cardLocked(k) || (k === "project" && projectOff)) return;
+                cards.push(railMakers[k]());
+            });
+        }
         if (!cards.length) {
             return `<div class="swh-empty">
                 <div class="swh-empty__ico">${ICON.home}</div>
                 <div class="swh-empty__title">卡片都藏起来了</div>
-                <div class="swh-empty__desc">去「设置 → 卡片」把想看的卡片打开</div>
+                <div class="swh-empty__desc">去「设置 → 卡片 → ${this.viewScope === "dock" ? "思源侧栏" : "主页"}」把想看的卡片打开</div>
                 <button type="button" class="swh-btn swh-btn--primary" data-act="page" data-page="settings">去设置</button>
             </div>`;
         }
@@ -2712,13 +4356,93 @@ class Hub {
     }
 
     notesListHTML(limit) {
-        const list = this.plugin.notes.items.slice(0, limit);
+        const list = this.notesSorted().slice(0, limit);
         if (!list.length) return `<div class="swh-emptybox swh-emptybox--plain"><div class="swh-emptybox__tx"><b>还没有随记</b><span>写一句想法，⌘/Ctrl + Enter 就能记下来</span></div></div>`;
         return list.map((n) => `
-<div class="swh-note">
+<div class="swh-note${n.pinned ? " is-pinned" : ""}" data-id="${esc(n.id)}">
     <div class="swh-note__text">${esc(n.text)}</div>
-    <div class="swh-note__meta"><span>${esc(fmtNoteTime(n.ts))}</span><button type="button" class="swh-note__del" data-act="note-del" data-id="${esc(n.id)}" title="删除这条随记" aria-label="删除">${ICON.close}</button></div>
+    <div class="swh-note__meta"><span class="swh-note__when">${n.pinned ? `<span class="swh-note__pinmark">${ICON.pin}<span>置顶</span></span>` : ""}${esc(fmtNoteTime(n.ts))}</span><button type="button" class="swh-note__del" data-act="note-del" data-id="${esc(n.id)}" title="删除这条随记" aria-label="删除">${ICON.close}</button></div>
 </div>`).join("");
+    }
+
+    notesSorted() {
+        const items = ((this.plugin.notes && this.plugin.notes.items) || []).slice();
+        return items.sort((a, b) => (Number(!!b.pinned) - Number(!!a.pinned)) || ((Number(b.ts) || 0) - (Number(a.ts) || 0)));
+    }
+
+    noteUI() {
+        const ui = this.ui.note || (this.ui.note = {});
+        if (["all", "pinned"].indexOf(ui.filter) === -1) ui.filter = "all";
+        if (typeof ui.q !== "string") ui.q = "";
+        return ui;
+    }
+
+    notePageModel() {
+        const ui = this.noteUI();
+        const all = this.notesSorted();
+        const q = String(ui.q || "").trim().toLowerCase();
+        const pinnedN = all.filter((n) => n.pinned).length;
+        let list = all;
+        if (ui.filter === "pinned") list = list.filter((n) => n.pinned);
+        if (q) list = list.filter((n) => String(n.text || "").toLowerCase().includes(q));
+        return { ui, filter: ui.filter, q: ui.q, counts: { all: all.length, pinned: pinnedN }, list, total: all.length };
+    }
+
+    notePageRowHTML(n) {
+        if (this.noteEditId === n.id) {
+            const val = this.noteEditText != null ? this.noteEditText : n.text;
+            const mod = isMac() ? "⌘" : "Ctrl";
+            return `<div class="swh-note swh-note--editing" data-id="${esc(n.id)}">
+    <textarea class="swh-note__edit" data-note-edit rows="3" maxlength="2000" placeholder="写点什么…" aria-label="编辑随记">${esc(val)}</textarea>
+    <div class="swh-note__meta">
+        <span class="swh-note__edithint">${mod} + Enter 保存 · Esc 取消</span>
+        <span class="swh-note__editops">
+            <button type="button" class="swh-note__op swh-note__op--primary" data-act="note-edit-save">保存</button>
+            <button type="button" class="swh-note__op" data-act="note-edit-cancel">取消</button>
+        </span>
+    </div>
+</div>`;
+        }
+        const pinLabel = n.pinned ? "取消置顶" : "置顶这条随记";
+        return `<div class="swh-note${n.pinned ? " is-pinned" : ""}" data-id="${esc(n.id)}">
+    <div class="swh-note__text">${esc(n.text)}</div>
+    <div class="swh-note__meta">
+        <span class="swh-note__when">${n.pinned ? `<span class="swh-note__pinmark">${ICON.pin}<span>置顶</span></span>` : ""}${esc(fmtNoteTime(n.ts))}</span>
+        <span class="swh-note__ops">
+            <button type="button" class="swh-note__op swh-note__op--pin${n.pinned ? " is-on" : ""}" data-act="note-pin" data-id="${esc(n.id)}" title="${pinLabel}" aria-label="${pinLabel}" aria-pressed="${n.pinned ? "true" : "false"}">${ICON.pin}</button>
+            <button type="button" class="swh-note__op" data-act="note-edit" data-id="${esc(n.id)}" title="编辑这条随记" aria-label="编辑">${ICON.edit}</button>
+            <button type="button" class="swh-note__op" data-act="note-copy" data-id="${esc(n.id)}" title="复制内容" aria-label="复制">${ICON.copy}</button>
+            <button type="button" class="swh-note__op" data-act="note-todo" data-id="${esc(n.id)}" title="加到今日待办" aria-label="加到今日待办">${ICON.plus}</button>
+            <button type="button" class="swh-note__del" data-act="note-del" data-id="${esc(n.id)}" title="删除这条随记" aria-label="删除">${ICON.close}</button>
+        </span>
+    </div>
+</div>`;
+    }
+
+    notePageListInnerHTML(m) {
+        if (!m.total) return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.note}</span><b>还没有随记</b><span>在上方写下此刻的想法，⌘/Ctrl + Enter 就能记下来</span></div>`;
+        if (!m.list.length) {
+            if (m.q) return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.search}</span><b>没有匹配的随记</b><span>换个关键词，或切回「全部」</span></div>`;
+            return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.pin}</span><b>还没有置顶随记</b><span>点随记右下角的图钉，把常用的想法固定在最上面</span></div>`;
+        }
+        return m.list.map((n) => this.notePageRowHTML(n)).join("");
+    }
+
+    refreshNotesPage(keepEdit) {
+        if (this.page !== "notes" || !this.el) return;
+        if (!keepEdit) { this.noteEditId = ""; this.noteEditText = ""; }
+        const m = this.notePageModel();
+        const wrap = this.el.querySelector(".swh-noteswrap");
+        if (!wrap) return;
+        const listEl = wrap.querySelector(".swh-notepagelist");
+        if (listEl) listEl.innerHTML = this.notePageListInnerHTML(m);
+        wrap.querySelectorAll('[data-act="note-filter"]').forEach((b) => {
+            const on = b.dataset.f === m.filter;
+            b.classList.toggle("is-on", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+            const em = b.querySelector("em");
+            if (em) em.textContent = String(m.counts[b.dataset.f] || 0);
+        });
     }
 
     cardNotesHTML() {
@@ -2744,46 +4468,1024 @@ class Hub {
 </section>`;
     }
 
+    /* ---------------- 今日待办页 ---------------- */
+
+    todoUI() {
+        const ui = this.ui.todo || (this.ui.todo = {});
+        if (["today", "tomorrow", "all", "done"].indexOf(ui.filter) === -1) ui.filter = "today";
+        if (ui.date !== "tomorrow") ui.date = "today";
+        if (typeof ui.q !== "string") ui.q = "";
+        if (typeof ui.imp !== "boolean") ui.imp = false;
+        return ui;
+    }
+
+    todoSortOpen(a, b) {
+        return (Number(a.done) - Number(b.done))
+            || (Number(!!b.important) - Number(!!a.important))
+            || (a.date < b.date ? -1 : (a.date > b.date ? 1 : 0))
+            || ((Number(a.ts) || 0) - (Number(b.ts) || 0));
+    }
+
+    todoPageSubText() {
+        const all = (this.plugin.todos && this.plugin.todos.items) || [];
+        const { list } = this.todosToday();
+        const done = list.filter((t) => t.done).length;
+        if (!all.length) return `${this.dateCN()} · 把今天要做的事写下来`;
+        return `${this.dateCN()} · 今日 ${done}/${list.length} 已完成 · 共 ${all.length} 条待办`;
+    }
+
+    todoPageModel() {
+        const today = fmtDateKey(new Date());
+        const dt = new Date(); dt.setDate(dt.getDate() + 1);
+        const tomorrow = fmtDateKey(dt);
+        const all = (this.plugin.todos && this.plugin.todos.items) || [];
+        const ui = this.todoUI();
+        const filter = ui.filter;
+        const dateSel = ui.date === "tomorrow" ? "tomorrow" : "today";
+        const sortOpen = (a, b) => this.todoSortOpen(a, b);
+        const todayList = all.filter((t) => t.date === today).sort(sortOpen);
+        const tomorrowList = all.filter((t) => t.date === tomorrow).sort(sortOpen);
+        const doneList = all.filter((t) => t.done).sort((a, b) => (a.date < b.date ? 1 : (a.date > b.date ? -1 : ((Number(b.ts) || 0) - (Number(a.ts) || 0)))));
+        const allList = all.slice().sort(sortOpen);
+        const counts = { today: todayList.length, tomorrow: tomorrowList.length, all: all.length, done: doneList.length };
+        const listMap = { today: todayList, tomorrow: tomorrowList, all: allList, done: doneList };
+        const baseList = listMap[filter];
+        const q = String(ui.q || "").trim();
+        const ql = q.toLowerCase();
+        const imp = !!ui.imp;
+        const list = baseList.filter((t) => (!imp || t.important) && (!ql || String(t.text || "").toLowerCase().includes(ql)));
+        const impCount = baseList.filter((t) => t.important).length;
+        return { today, tomorrow, all, ui, filter, dateSel, counts, baseList, list, showDate: filter === "all" || filter === "done", q, imp, impCount, todayList, tomorrowList };
+    }
+
+    todoDashHTML(m) {
+        const todayList = m.todayList || [];
+        const total = todayList.length;
+        const done = todayList.filter((t) => t.done).length;
+        const pct = total ? Math.round((done / total) * 100) : 0;
+        const imp = todayList.filter((t) => !t.done && t.important).length;
+        const over = todayList.filter((t) => !t.done && t.date < m.today).length;
+        const tomorrowOpen = (m.tomorrowList || []).filter((t) => !t.done).length;
+        let msg;
+        if (!total) msg = "先写下今天最想完成的一件事。";
+        else if (done >= total) msg = "今天的待办全部完成，收工休息。";
+        else if (pct >= 60) msg = "已完成大半，再收个尾就完成了。";
+        else if (pct >= 30) msg = "稳步推进中，继续保持节奏。";
+        else msg = "先挑最重要的一件开始，别急着铺开。";
+        const tip = `今日进度：已完成 ${done} / ${total} · 重要 ${imp} · 顺延 ${over} · 明天 ${tomorrowOpen}｜${msg}`;
+        return `<span class="swh-tododash" title="${esc(tip)}" aria-label="${esc(tip)}">
+    <span class="swh-tododash__ring" style="--p:${pct}"><b>${pct}%</b></span>
+</span>`;
+    }
+
+    todoPageRowHTML(t, today, tomorrow, opts) {
+        const o = opts || {};
+        if (o.editable && this.todoEditId === t.id) {
+            return `<div class="swh-todo swh-todo--editing" data-id="${esc(t.id)}">
+    <span class="swh-todo__editico" aria-hidden="true">${ICON.edit}</span>
+    <input class="swh-todo__edit" type="text" data-todo-edit value="${esc(this.todoEditText != null ? this.todoEditText : t.text)}" maxlength="200" autocomplete="off" spellcheck="false" aria-label="编辑待办内容">
+    <button type="button" class="swh-todo__op swh-todo__op--primary" data-act="todo-edit-save">保存</button>
+    <button type="button" class="swh-todo__op" data-act="todo-edit-cancel">取消</button>
+</div>`;
+        }
+        const old = t.date < today && !t.done;
+        const imp = !!t.important;
+        let tag = "";
+        if (old) tag = `<span class="swh-todo__tag" title="之前没做完，已自动顺延到今天">顺延</span>`;
+        else if (o.showDate && t.date) {
+            const lab = t.date === today ? "今天" : (t.date === tomorrow ? "明天" : t.date.slice(5));
+            tag = `<span class="swh-todo__tag swh-todo__tag--plain">${esc(lab)}</span>`;
+        }
+        const op = t.done ? "" : (t.date > today
+            ? `<button type="button" class="swh-todo__op" data-act="todo-today" data-id="${esc(t.id)}" title="移到今天">移到今天</button>`
+            : `<button type="button" class="swh-todo__op" data-act="todo-tomorrow" data-id="${esc(t.id)}" title="移到明天">移到明天</button>`);
+        return `<div class="swh-todo${t.done ? " is-done" : ""}${imp ? " is-imp" : ""}" data-id="${esc(t.id)}">
+    <button type="button" class="swh-todocheck${t.done ? " is-on" : ""}" data-act="todo-toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.done ? "true" : "false"}" title="${t.done ? "标记为未完成" : "标记为已完成"}">${t.done ? ICON.check : ""}</button>
+    <span class="swh-todo__text">${esc(t.text)}</span>
+    ${tag}
+    ${op}
+    <button type="button" class="swh-todo__ib swh-todo__star${imp ? " is-on" : ""}" data-act="todo-important" data-id="${esc(t.id)}" title="${imp ? "取消重要" : "标为重要"}" aria-pressed="${imp ? "true" : "false"}" aria-label="${imp ? "取消重要" : "标为重要"}">${imp ? ICON.starFill : ICON.star}</button>
+    <button type="button" class="swh-todo__ib" data-act="todo-edit" data-id="${esc(t.id)}" title="编辑这条待办" aria-label="编辑">${ICON.edit}</button>
+    <button type="button" class="swh-todo__ib" data-act="todo-date-open" data-id="${esc(t.id)}" title="安排日期" aria-label="安排日期">${ICON.calendar}</button>
+    <button type="button" class="swh-todo__x" data-act="todo-del" data-id="${esc(t.id)}" title="删除这条待办" aria-label="删除">${ICON.close}</button>
+</div>`;
+    }
+
+    todoPageListInnerHTML(m) {
+        if (m.list.length) return m.list.map((t) => this.todoPageRowHTML(t, m.today, m.tomorrow, { showDate: m.showDate, editable: true })).join("");
+        if (m.q || m.imp) {
+            return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.search}</span><b>没有匹配的待办</b><span>换个关键词，或取消「重要」筛选</span></div>`;
+        }
+        const emptyMap = {
+            today: ["今天还没有待办", "在上方写下今天要做的 3–5 件事，回车保存"],
+            tomorrow: ["明天还没有待办", "把日期切到「明天」，提前安排明天要做的事"],
+            all: ["还没有待办", "写下要做的事，之后可以按今天 / 明天 / 已完成查看"],
+            done: ["还没有已完成的待办", "勾选待办后会出现在这里"]
+        };
+        const em = emptyMap[m.filter] || emptyMap.today;
+        return `<div class="swh-bmempty swh-bmempty--sm"><span class="swh-bmempty__ico">${ICON.check}</span><b>${em[0]}</b><span>${em[1]}</span></div>`;
+    }
+
+    refreshTodoPage() {
+        if (this.page !== "todos" || !this.el) return;
+        const page = this.el.querySelector(".swh-todopage");
+        if (!page) return;
+        this.todoEditId = "";
+        this.todoEditText = "";
+        const m = this.todoPageModel();
+        const listEl = page.querySelector(".swh-todopagelist");
+        if (listEl) listEl.innerHTML = this.todoPageListInnerHTML(m);
+        const impBtn = page.querySelector('[data-act="todo-imp"]');
+        if (impBtn) {
+            impBtn.classList.toggle("is-on", m.imp);
+            impBtn.setAttribute("aria-pressed", m.imp ? "true" : "false");
+            const em = impBtn.querySelector("em");
+            if (em) em.textContent = String(m.impCount);
+        }
+    }
+
+    todosPageHTML() {
+        const m = this.todoPageModel();
+        const tabs = [["today", "今日"], ["tomorrow", "明天"], ["all", "全部"], ["done", "已完成"]];
+        const tabHTML = tabs.map(([k, lab]) => `<button type="button" class="swh-todotab${m.filter === k ? " is-on" : ""}" data-act="todo-filter" data-f="${k}" aria-pressed="${m.filter === k ? "true" : "false"}">${lab}<em>${m.counts[k]}</em></button>`).join("");
+        const ph = m.dateSel === "tomorrow" ? "添加一条明天的待办，回车保存…" : "添加一条今日待办，回车保存…";
+        return `<div class="swh-todopage">
+    <div class="swh-todoadd">
+        ${this.todoDashHTML(m)}
+        <input class="swh-todoadd__input" type="text" data-draft="todo-page" value="${esc(this.draftTodoPage || "")}" placeholder="${ph}" maxlength="120" autocomplete="off" spellcheck="false" aria-label="添加待办">
+        <div class="swh-tododates" role="group" aria-label="安排到哪天">
+            <button type="button" class="${m.dateSel === "today" ? "is-on" : ""}" data-act="todo-date" data-date="today" aria-pressed="${m.dateSel === "today" ? "true" : "false"}">今天</button>
+            <button type="button" class="${m.dateSel === "tomorrow" ? "is-on" : ""}" data-act="todo-date" data-date="tomorrow" aria-pressed="${m.dateSel === "tomorrow" ? "true" : "false"}">明天</button>
+        </div>
+        <button type="button" class="swh-btn swh-btn--primary swh-btn--sm" data-act="todo-page-add">${ICON.plus}<span>添加</span></button>
+    </div>
+    <div class="swh-todotools">
+        <div class="swh-todotabs" role="group" aria-label="待办筛选">${tabHTML}</div>
+        <button type="button" class="swh-todoimp${m.imp ? " is-on" : ""}" data-act="todo-imp" aria-pressed="${m.imp ? "true" : "false"}" title="只看重要待办">${ICON.star}<span>重要</span><em>${m.impCount}</em></button>
+        <label class="swh-todosearch">${ICON.search}<input type="text" data-todo-q value="${esc(m.ui.q || "")}" placeholder="搜索待办…" maxlength="60" autocomplete="off" spellcheck="false" aria-label="搜索待办"></label>
+    </div>
+    <div class="swh-todopagelist">${this.todoPageListInnerHTML(m)}</div>
+</div>`;
+    }
+
     /* ---------------- 今日待办 ---------------- */
 
     todosToday() {
         const today = fmtDateKey(new Date());
         const all = (this.plugin.todos && this.plugin.todos.items) || [];
-        const list = all.filter((t) => t.date === today || (!t.done && t.date < today));
-        list.sort((a, b) => (Number(a.done) - Number(b.done)) || (a.date < b.date ? -1 : (a.date > b.date ? 1 : a.ts - b.ts)));
+        const list = all.filter((t) => t.date === today);
+        list.sort((a, b) => this.todoSortOpen(a, b));
         return { list, today };
+    }
+
+    todosTomorrow() {
+        const dt = new Date();
+        dt.setDate(dt.getDate() + 1);
+        const tomorrow = fmtDateKey(dt);
+        const all = (this.plugin.todos && this.plugin.todos.items) || [];
+        const list = all.filter((t) => t.date === tomorrow && !t.done);
+        list.sort((a, b) => this.todoSortOpen(a, b));
+        return { list, tomorrow };
+    }
+
+    cardTodoRowHTML(t, today, tomorrow) {
+        const isTomorrow = t.date === tomorrow;
+        const tag = `<span class="swh-todo__tag swh-todo__tag--${isTomorrow ? "tomorrow" : "today"}">${isTomorrow ? "明日" : "今日"}</span>`;
+        const op = t.done ? "" : (isTomorrow
+            ? `<button type="button" class="swh-todo__op" data-act="todo-today" data-id="${esc(t.id)}" title="移到今天">移到今天</button>`
+            : `<button type="button" class="swh-todo__op" data-act="todo-tomorrow" data-id="${esc(t.id)}" title="移到明天">移到明天</button>`);
+        return `
+<div class="swh-todo${t.done ? " is-done" : ""}" data-id="${esc(t.id)}">
+    <button type="button" class="swh-todocheck${t.done ? " is-on" : ""}" data-act="todo-toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.done ? "true" : "false"}" title="${t.done ? "标记为未完成" : "标记为已完成"}">${t.done ? ICON.check : ""}</button>
+    <span class="swh-todo__text">${esc(t.text)}</span>
+    ${tag}
+    ${op}
+    <button type="button" class="swh-todo__ib swh-todo__star${t.important ? " is-on" : ""}" data-act="todo-important" data-id="${esc(t.id)}" title="${t.important ? "取消重要" : "标为重要"}" aria-pressed="${t.important ? "true" : "false"}" aria-label="${t.important ? "取消重要" : "标为重要"}">${t.important ? ICON.starFill : ICON.star}</button>
+    <button type="button" class="swh-todo__x" data-act="todo-del" data-id="${esc(t.id)}" title="删除这条待办" aria-label="删除">${ICON.close}</button>
+</div>`;
     }
 
     cardTodosHTML() {
         const { list, today } = this.todosToday();
+        const tm = this.todosTomorrow();
+        const tomorrowList = tm.list;
+        const tomorrow = tm.tomorrow;
         const done = list.filter((t) => t.done).length;
         const pct = list.length ? Math.round((done / list.length) * 100) : 0;
-        const rows = list.map((t) => {
-            const old = t.date < today && !t.done;
-            return `
-<div class="swh-todo${t.done ? " is-done" : ""}" data-id="${esc(t.id)}">
-    <button type="button" class="swh-todocheck${t.done ? " is-on" : ""}" data-act="todo-toggle" data-id="${esc(t.id)}" role="checkbox" aria-checked="${t.done ? "true" : "false"}" title="${t.done ? "标记为未完成" : "标记为已完成"}">${t.done ? ICON.check : ""}</button>
-    <span class="swh-todo__text">${esc(t.text)}</span>
-    ${old ? `<span class="swh-todo__tag" title="之前没做完，顺延到今天">${esc(t.date.slice(5))}</span>` : ""}
-    ${t.done ? "" : `<button type="button" class="swh-todo__op" data-act="todo-tomorrow" data-id="${esc(t.id)}" title="移到明天">明天</button>`}
-    <button type="button" class="swh-todo__x" data-act="todo-del" data-id="${esc(t.id)}" title="删除这条待办" aria-label="删除">${ICON.close}</button>
-</div>`;
-        }).join("");
-        const inner = list.length ? rows : `<div class="swh-emptybox swh-emptybox--plain"><div class="swh-emptybox__tx"><b>今天还没有待办</b><span>写下今天要做的 3–5 件事，做完勾一下</span></div></div>`;
+        const rows = list.map((t) => this.cardTodoRowHTML(t, today, tomorrow)).join("");
+        const todayInner = list.length ? rows : (tomorrowList.length ? "" : `<div class="swh-emptybox swh-emptybox--plain"><div class="swh-emptybox__tx"><b>今天还没有待办</b><span>写下今天要做的 3–5 件事，做完勾一下</span></div></div>`);
+        const tomorrowInner = tomorrowList.length
+            ? `<div class="swh-todosplit${list.length ? "" : " is-first"}"><span>明日待办</span><em>${tomorrowList.length}</em></div>${tomorrowList.map((t) => this.cardTodoRowHTML(t, today, tomorrow)).join("")}`
+            : "";
+        const sub = list.length
+            ? `${done} / ${list.length} 已完成${tomorrowList.length ? ` · 明日 ${tomorrowList.length} 项` : ""}`
+            : (tomorrowList.length ? `今日暂无 · 明日 ${tomorrowList.length} 项` : "把今天要做的事写下来");
         return `
 <section class="swh-card" data-card="todos">
     <div class="swh-card__head">
         ${this.gripHTML("todos")}
         <span class="swh-card__ico">${ICON.check}</span>
-        <div class="swh-card__titles"><span class="swh-card__title">今日待办</span><span class="swh-card__sub">${list.length ? `${done} / ${list.length} 已完成` : "把今天要做的事写下来"}</span></div>
+        <div class="swh-card__titles"><span class="swh-card__title">今日待办</span><span class="swh-card__sub">${sub}</span></div>
         ${list.length ? `<div class="swh-card__ops"><span class="swh-todopct">${pct}%</span></div>` : ""}
     </div>
     ${list.length ? `<div class="swh-todoprop"><i style="width:${pct}%"></i></div>` : ""}
-    <div class="swh-todolist">${inner}</div>
+    <div class="swh-todolist">${todayInner}${tomorrowInner}</div>
     <div class="swh-todocompose">
         <input class="swh-todoinput" type="text" data-draft="todo" value="${esc(this.draftTodo || "")}" placeholder="添加一条今日待办，回车保存…" maxlength="120">
         <button type="button" class="swh-btn swh-btn--primary swh-btn--sm" data-act="todo-add">${ICON.plus}<span>添加</span></button>
     </div>
+</section>`;
+    }
+    /* ---------------- 网页书签 ---------------- */
+
+    bookmarksSubText() {
+        const bm = this.plugin.bookmarks || {};
+        const n = (bm.items || []).length;
+        const gn = (bm.groups || []).length;
+        return `${n} 个书签${gn ? ` · ${gn} 个分组` : ""} · 点击在思源内打开`;
+    }
+
+    bookmarkSortLabel(v) {
+        return ({ custom: "默认排序", recent: "最近访问", visits: "访问最多", name: "名称 A–Z", added: "最近添加" })[v] || "默认排序";
+    }
+
+    bookmarkChipsHTML() {
+        const bm = this.plugin.bookmarks || {};
+        const items = bm.items || [];
+        const groups = bm.groups || [];
+        const cur = (this.ui.bm && this.ui.bm.group) || "all";
+        const pinnedN = items.filter((b) => b.pinned).length;
+        const ungroupedN = items.filter((b) => !b.group).length;
+        const chips = [
+            { key: "all", label: "全部", n: items.length },
+            { key: "pinned", label: "置顶", n: pinnedN }
+        ];
+        groups.forEach((g) => chips.push({ key: g.id, label: g.name, n: items.filter((b) => b.group === g.id).length }));
+        if (ungroupedN || cur === "ungrouped") chips.push({ key: "ungrouped", label: "未分类", n: ungroupedN });
+        return chips.map((c) => `<button type="button" class="swh-bmchip${cur === c.key ? " is-on" : ""}" data-act="bm-filter" data-group="${esc(c.key)}" aria-pressed="${cur === c.key ? "true" : "false"}"><span>${esc(c.label)}</span><em>${c.n}</em></button>`).join("");
+    }
+
+    bookmarkSectionHTML(name, list) {
+        return `<section class="swh-bmsec">
+    <div class="swh-bmsec__head"><span class="swh-bmsec__name">${esc(name)}</span><span class="swh-bmsec__count">${list.length}</span></div>
+    <div class="swh-bms swh-bms--page">${list.map((b) => this.bookmarkTileHTML(b, { page: true })).join("")}</div>
+</section>`;
+    }
+
+    bookmarksPageBodyHTML() {
+        const bm = this.plugin.bookmarks || {};
+        const all = bm.items || [];
+        const groups = bm.groups || [];
+        const ui = this.ui.bm || (this.ui.bm = { q: "", group: "all", sort: "custom" });
+        const q = String(ui.q || "").trim().toLowerCase();
+        let list = all.filter((b) => {
+            if (!q) return true;
+            const hay = `${b.title || ""} ${bookmarkHost(b.url)} ${b.url || ""}`.toLowerCase();
+            return hay.includes(q);
+        });
+        const group = ui.group || "all";
+        if (group === "pinned") list = list.filter((b) => b.pinned);
+        else if (group === "ungrouped") list = list.filter((b) => !b.group);
+        else if (group !== "all") list = list.filter((b) => b.group === group);
+        const sort = ui.sort || "custom";
+        const baseCmp = (a, b) => {
+            if (sort === "recent") return (b.lastVisit || 0) - (a.lastVisit || 0) || (b.visits || 0) - (a.visits || 0);
+            if (sort === "visits") return (b.visits || 0) - (a.visits || 0) || (b.lastVisit || 0) - (a.lastVisit || 0);
+            if (sort === "name") return String(a.title || "").localeCompare(String(b.title || ""), "zh-CN");
+            if (sort === "added") return (b.ts || 0) - (a.ts || 0);
+            return 0;
+        };
+        const cmp = (a, b) => {
+            const pa = !!a.pinned, pb = !!b.pinned;
+            if (pa !== pb) return pa ? -1 : 1;
+            return baseCmp(a, b);
+        };
+        if (!list.length) {
+            if (group !== "all" && group !== "pinned") {
+                const gName = group === "ungrouped" ? "未分类" : ((groups.find((g) => g.id === group) || {}).name || "该分组");
+                return `<div class="swh-bmempty swh-bmempty--sm">
+    <span class="swh-bmempty__ico">${ICON.folderOpen}</span>
+    <b>${q ? "没有匹配的书签" : `「${esc(gName)}」还没有书签`}</b>
+    <span>${q ? "换个关键词，或清除当前筛选" : "点击下面的按钮，把常用网站添加到这个分组"}</span>
+    <div class="swh-bmempty__acts">
+        ${q ? `<button type="button" class="swh-btn swh-btn--ghost" data-act="bm-clear-filter">清除筛选</button>` : ""}
+        <button type="button" class="swh-btn swh-btn--primary" data-act="bm-add">${ICON.plus}<span>添加书签</span></button>
+    </div>
+</div>`;
+            }
+            return `<div class="swh-bmempty swh-bmempty--sm">
+    <span class="swh-bmempty__ico">${ICON.search}</span>
+    <b>没有匹配的书签</b>
+    <span>换个关键词，或清除当前筛选</span>
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="bm-clear-filter">清除筛选</button>
+</div>`;
+        }
+        if (group === "all" && groups.length) {
+            const sections = [];
+            groups.forEach((g) => {
+                const arr = list.filter((b) => b.group === g.id).sort(cmp);
+                if (arr.length) sections.push(this.bookmarkSectionHTML(g.name, arr));
+            });
+            const un = list.filter((b) => !b.group).sort(cmp);
+            if (un.length) sections.push(this.bookmarkSectionHTML("未分类", un));
+            return sections.join("");
+        }
+        return `<div class="swh-bms swh-bms--page">${list.slice().sort(cmp).map((b) => this.bookmarkTileHTML(b, { page: true })).join("")}</div>`;
+    }
+
+    refreshBookmarksPage() {
+        if (this.page !== "bookmarks" || !this.el) return;
+        const page = this.el.querySelector(".swh-bmpage");
+        if (!page) return;
+        const body = page.querySelector(".swh-bmpage__body");
+        if (body) body.innerHTML = this.bookmarksPageBodyHTML();
+        const chips = page.querySelector(".swh-bmchips");
+        if (chips) chips.innerHTML = this.bookmarkChipsHTML();
+        const sub = this.el.querySelector(".swh-panel__sub");
+        if (sub) sub.textContent = this.bookmarksSubText();
+    }
+
+    bookmarkTileHTML(b, opts) {
+        const host = bookmarkHost(b.url);
+        const title = b.title || host || "网页";
+        const icon = bookmarkIconUrl(b);
+        const letter = (title.trim()[0] || host[0] || "网").toUpperCase();
+        const pinned = !!b.pinned;
+        const visits = Number(b.visits) || 0;
+        const meta = opts && opts.page ? `${host}${visits ? ` · 访问 ${visits} 次` : ""}` : host;
+        return `<div class="swh-bm${pinned ? " is-pinned" : ""}" data-bm-id="${esc(b.id)}">
+    <a class="swh-bm__link" href="${esc(b.url)}" data-act="bm-open" data-id="${esc(b.id)}" title="在思源内打开 ${esc(title)}">
+        <span class="swh-bm__av"><span class="swh-bm__letter">${esc(letter)}</span>${icon ? `<img class="swh-bm__fav" src="${esc(icon)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>
+        <span class="swh-bm__tx"><span class="swh-bm__t">${esc(title)}</span><span class="swh-bm__h">${esc(meta)}</span></span>
+    </a>
+    ${opts && opts.page ? `<button type="button" class="swh-bm__pinbtn${pinned ? " is-on" : ""}" data-act="bm-pin" data-id="${esc(b.id)}" title="${pinned ? "取消置顶" : "置顶书签"}" aria-label="${pinned ? "取消置顶" : "置顶书签"}" aria-pressed="${pinned ? "true" : "false"}">${ICON.pin}</button>` : (pinned ? `<span class="swh-bm__pinmark" title="已置顶" aria-hidden="true">${ICON.pin}</span>` : "")}
+    <button type="button" class="swh-bm__ext" data-act="bm-ext" data-id="${esc(b.id)}" title="在浏览器打开" aria-label="在浏览器打开">${ICON.external}</button>
+    <button type="button" class="swh-bm__edit" data-act="bm-edit" data-id="${esc(b.id)}" title="编辑书签" aria-label="编辑书签">${ICON.edit}</button>
+</div>`;
+    }
+
+    pageActionsHTML() {
+        if (this.page === "bookmarks") return this.bookmarkActionsHTML();
+        if (this.page === "subscriptions") return `
+<div class="swh-panel__right swh-pageactions">
+    ${(this.ui.subs && (this.ui.subs.y !== new Date().getFullYear() || this.ui.subs.m !== new Date().getMonth())) ? `<button type="button" class="swh-btn swh-btn--ghost" data-act="sub-today">${ICON.refresh}<span>回到本月</span></button>` : ""}
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="sub-info">${ICON.chart}<span>统计与示例</span></button>
+    <button type="button" class="swh-btn swh-btn--primary" data-act="sub-add">${ICON.plus}<span>添加订阅</span></button>
+</div>`;
+        if (this.page === "quick") return `
+<div class="swh-panel__right swh-pageactions">
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="group-add">${ICON.folderOpen}<span>新建分组</span></button>
+    <button type="button" class="swh-btn swh-btn--primary" data-act="quick-add">${ICON.plus}<span>添加文档</span></button>
+</div>`;
+        if (this.page === "notes") return `
+<div class="swh-panel__right swh-pageactions">
+    <button type="button" class="swh-btn swh-btn--primary" data-act="note-add">记录</button>
+</div>`;
+        if (this.page === "todos") {
+            const doneN = ((this.plugin.todos && this.plugin.todos.items) || []).filter((t) => t.done).length;
+            if (!doneN) return "";
+            return `
+<div class="swh-panel__right swh-pageactions">
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="todo-clear-done">${ICON.trash}<span>清除已完成</span></button>
+</div>`;
+        }
+        return "";
+    }
+
+    bookmarkActionsHTML() {
+        return `
+<div class="swh-panel__right swh-bmactions swh-pageactions">
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="bmg-open">${ICON.folderOpen}<span>分组管理</span></button>
+    <button type="button" class="swh-btn swh-btn--primary" data-act="bm-add">${ICON.plus}<span>添加书签</span></button>
+</div>`;
+    }
+
+    bookmarksPageHTML() {
+        const bm = this.plugin.bookmarks || {};
+        const items = bm.items || [];
+        const ui = this.ui.bm || (this.ui.bm = { q: "", group: "all", sort: "custom" });
+        if (!items.length) {
+            return `<div class="swh-bmpage">
+    <div class="swh-bmempty">
+        <span class="swh-bmempty__ico">${ICON.globe}</span>
+        <b>还没有网页书签</b>
+        <span>添加常用网站，点一下在思源页签内打开；也可以先回到总览把书签卡片当快捷入口</span>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="bm-add">${ICON.plus}<span>添加书签</span></button>
+    </div>
+</div>`;
+        }
+        return `<div class="swh-bmpage">
+    <div class="swh-bmtools">
+        <label class="swh-bmsearch">${ICON.search}<input type="text" data-bm-q value="${esc(ui.q || "")}" placeholder="搜索书签名称、域名或网址…" autocomplete="off" spellcheck="false" aria-label="搜索书签"></label>
+        <div class="swh-bmsortwrap"><span class="swh-bmsortwrap__lab">排序</span>${this.ddHTML("bmSort", this.bookmarkSortLabel(ui.sort), ui.sort)}</div>
+        <div class="swh-bmchips" role="group" aria-label="书签筛选">${this.bookmarkChipsHTML()}</div>
+    </div>
+    <div class="swh-bmpage__body">${this.bookmarksPageBodyHTML()}</div>
+</div>`;
+    }
+
+    cardBookmarksHTML() {
+        const items = (this.plugin.bookmarks && this.plugin.bookmarks.items) || [];
+        const inner = items.length ? `<div class="swh-bms">${items.map((b) => this.bookmarkTileHTML(b)).join("")}</div>` : `<div class="swh-emptybox">
+            <div class="swh-emptybox__tx"><b>还没有网页书签</b><span>添加常用网站，点一下就能直接打开</span></div>
+            <button type="button" class="swh-btn swh-btn--mini" data-act="bm-add">${ICON.plus}<span>添加书签</span></button>
+        </div>`;
+        return `
+<section class="swh-card" data-card="bookmarks">
+    <div class="swh-card__head">
+        ${this.gripHTML("bookmarks")}
+        <span class="swh-card__ico">${ICON.globe}</span>
+        <div class="swh-card__titles"><span class="swh-card__title">网页书签</span><span class="swh-card__sub">${items.length ? `${items.length} 个书签 · 点击在思源内打开` : "常用网站快捷入口"}</span></div>
+        <div class="swh-card__ops"><button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="bm-add" title="添加网页书签" aria-label="添加网页书签">${ICON.plus}</button></div>
+    </div>
+    ${inner}
+</section>`;
+    }
+
+    /* ---------------- 订阅管理卡片（螺旋日历风格） ---------------- */
+
+    subsData() {
+        if (!this.plugin.subs || typeof this.plugin.subs !== "object") {
+            this.plugin.subs = defaultSubsData();
+        }
+        return this.plugin.subs;
+    }
+
+    subsMonthEntries(year, monthIdx) {
+        const data = this.subsData();
+        const out = [];
+        (data.items || []).forEach((sub) => {
+            subOccurrencesInMonth(sub, year, monthIdx).forEach((o) => {
+                o.paid = !!(data.paid && data.paid[`${sub.id}:${o.dateKey}`]);
+                out.push(o);
+            });
+        });
+        out.sort((a, b) => a.day - b.day || a.sub.name.localeCompare(b.sub.name));
+        return out;
+    }
+
+    cardSubscriptionsHTML() {
+        const st = this.ui.subs || (this.ui.subs = { y: new Date().getFullYear(), m: new Date().getMonth(), sort: "date", filter: "all" });
+        const today = new Date();
+        const todayKey = fmtDateKey(today);
+        const isCurrentMonth = st.y === today.getFullYear() && st.m === today.getMonth();
+        const entries = this.subsMonthEntries(st.y, st.m);
+        const unpaid = entries.filter((o) => !o.paid);
+        const totals = subTotalsText(unpaid);
+        const subtitle = isCurrentMonth ? "本月剩余待付" : `${st.y}年${st.m + 1}月 剩余待付`;
+
+        const headSub = entries.length ? `${entries.length} 项 · 待付 ${unpaid.length} 项` : "管理周期性订阅与扣费提醒";
+
+        return `
+<section class="swh-card swh-subcard" data-card="subscriptions">
+    <div class="swh-card__head">
+        ${this.gripHTML("subscriptions")}
+        <span class="swh-card__ico">${ICON.calendar}</span>
+        <div class="swh-card__titles"><span class="swh-card__title">订阅管理</span><span class="swh-card__sub">${esc(headSub)}</span></div>
+        <div class="swh-card__ops">
+            ${isCurrentMonth ? "" : `<button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="sub-today" title="回到本月" aria-label="回到本月">${ICON.refresh}</button>`}
+            <button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="sub-info" title="订阅统计与管理" aria-label="订阅统计与管理">${ICON.chart}</button>
+            <button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="sub-add" title="添加订阅" aria-label="添加订阅">${ICON.plus}</button>
+        </div>
+    </div>
+
+    <div class="swh-sub__hero">
+        <div class="swh-sub__amount">${esc(totals.main)}</div>
+        ${totals.extra ? `<div class="swh-sub__extra">+ ${esc(totals.extra)}</div>` : ""}
+        <div class="swh-sub__sub">${esc(subtitle)}</div>
+    </div>
+
+    ${this.subCalHTML(st.y, st.m, entries, todayKey)}
+    ${this.subUpcomingHTML(entries, unpaid, st.sort, todayKey)}
+</section>`;
+    }
+
+    subCalHTML(year, monthIdx, entries, todayKey) {
+        const byDay = new Map();
+        entries.forEach((o) => {
+            if (!byDay.has(o.day)) byDay.set(o.day, []);
+            byDay.get(o.day).push(o);
+        });
+        const first = new Date(year, monthIdx, 1);
+        const startPad = (first.getDay() + 6) % 7;
+        const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+        const prevDays = new Date(year, monthIdx, 0).getDate();
+        const totalCells = Math.ceil((startPad + daysInMonth) / 7) * 7;
+
+        const cells = [];
+        for (let i = 0; i < totalCells; i++) {
+            const dNum = i - startPad + 1;
+            if (dNum < 1) {
+                cells.push(`<div class="swh-sub__cell is-out"><span>${prevDays + dNum}</span></div>`);
+            } else if (dNum > daysInMonth) {
+                cells.push(`<div class="swh-sub__cell is-out"><span>${dNum - daysInMonth}</span></div>`);
+            } else {
+                const key = `${year}-${pad2(monthIdx + 1)}-${pad2(dNum)}`;
+                const isToday = key === todayKey;
+                const list = byDay.get(dNum) || [];
+                if (list.length) {
+                    const primary = list[0];
+                    const paidAll = list.every((x) => x.paid);
+                    const tip = list.map((x) => `${x.sub.name} ${fmtSubMoney(x.sub.amount, x.sub.currency)}${x.paid ? "（已付）" : "（待付）"}`).join(" / ");
+                    cells.push(`<button type="button" class="swh-sub__cell is-sub${isToday ? " is-today" : ""}${paidAll ? " is-paid" : ""}" data-act="sub-toggle-paid" data-id="${esc(primary.sub.id)}" data-date="${esc(key)}" title="${esc(tip)} · 点击切换已付状态">
+                        <span class="swh-sub__tile">
+                            ${subIconHTML(primary.sub, "swh-sub__calico")}
+                            ${list.length > 1 ? `<span class="swh-sub__more">+${list.length - 1}</span>` : ""}
+                            <span class="swh-sub__badge${paidAll ? " is-paid" : ""}">${paidAll ? `<span class="swh-sub__chk">✓</span>` : ""}${dNum}</span>
+                        </span>
+                    </button>`);
+                } else {
+                    cells.push(`<div class="swh-sub__cell${isToday ? " is-today" : ""}"><span>${dNum}</span></div>`);
+                }
+            }
+        }
+
+        const rings = Array.from({ length: 11 }, () => `<span class="swh-sub__ring"><i></i></span>`).join("");
+        return `
+<div class="swh-sub__calwrap">
+    <div class="swh-sub__rings" aria-hidden="true">${rings}</div>
+    <div class="swh-sub__cal">
+        <div class="swh-sub__calhead">
+            <div class="swh-sub__caltitle"><b>${SUB_MONTH_EN[monthIdx]}</b><span>${year}</span></div>
+            <div class="swh-sub__calnav">
+                <button type="button" data-act="sub-prev" title="上个月" aria-label="上个月">${ICON.chevL}</button>
+                <button type="button" data-act="sub-next" title="下个月" aria-label="下个月">${ICON.chevR}</button>
+            </div>
+        </div>
+        <div class="swh-sub__wk">${SUB_WEEK_SHORT.map((w) => `<span>${w}</span>`).join("")}</div>
+        <div class="swh-sub__grid">${cells.join("")}</div>
+    </div>
+</div>`;
+    }
+
+    subUpcomingHTML(entries, unpaid, sortKey, todayKey) {
+        const sortLabel = sortKey === "amount" ? "按金额" : (sortKey === "name" ? "按名称" : (sortKey === "all" ? "全部本月" : "按日期"));
+        const list = (sortKey === "all" ? entries : unpaid).slice();
+        if (sortKey === "amount") list.sort((a, b) => (Number(b.sub.amount) || 0) - (Number(a.sub.amount) || 0));
+        else if (sortKey === "name") list.sort((a, b) => a.sub.name.localeCompare(b.sub.name));
+        else list.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+        const rows = list.length
+            ? list.map((o) => `
+<div class="swh-sub__row${o.paid ? " is-paid" : ""}" data-act="sub-edit" data-id="${esc(o.sub.id)}" title="点击编辑 ${esc(o.sub.name)}">
+    ${subIconHTML(o.sub, "swh-sub__rowico")}
+    <div class="swh-sub__rowmid">
+        <div class="swh-sub__rowname">${esc(o.sub.name)}${o.paid ? `<span class="swh-sub__paidtag">已付</span>` : ""}</div>
+        <div class="swh-sub__rowdate">${esc(fmtSubRelDate(o.dateKey, todayKey))}${o.sub.cycle === "yearly" ? " · 年付" : (o.sub.cycle === "weekly" ? " · 周付" : "")}</div>
+    </div>
+    <div class="swh-sub__rowamt">${esc(fmtSubMoney(o.sub.amount, o.sub.currency))}</div>
+</div>`).join("")
+            : `<div class="swh-sub__empty">
+                <span>${entries.length ? "本月所有订阅都已支付" : "暂无订阅项目"}</span>
+                <button type="button" class="swh-btn swh-btn--mini" data-act="sub-add">${ICON.plus}<span>添加订阅</span></button>
+            </div>`;
+
+        return `
+<div class="swh-sub__upcoming">
+    <div class="swh-sub__uhead">
+        <span class="swh-sub__utitle">${sortKey === "all" ? "本月订阅" : "即将扣费"}</span>
+        <button type="button" class="swh-sub__sort" data-act="sub-sort" title="点击切换排序与筛选">${esc(sortLabel)} <span class="swh-sub__chev">⌄</span></button>
+    </div>
+    <div class="swh-sub__list">${rows}</div>
+</div>`;
+    }
+
+    rerenderSubsCard() {
+        if (!this.el) return;
+        if (this.page === "subscriptions") {
+            const body = this.el.querySelector(".swh-subpage");
+            const sub = this.el.querySelector(".swh-panel__sub");
+            if (body) {
+                const tmp = document.createElement("div");
+                tmp.innerHTML = this.subsPageHTML().trim();
+                const next = tmp.firstElementChild;
+                if (next) body.replaceWith(next);
+            }
+            if (sub) sub.innerHTML = this.subsSubText();
+            return;
+        }
+        const cur = this.el.querySelector('.swh-subcard[data-card="subscriptions"]');
+        if (!cur) return;
+        const tmp = document.createElement("div");
+        tmp.innerHTML = this.cardSubscriptionsHTML().trim();
+        const next = tmp.firstElementChild;
+        if (next) {
+            cur.replaceWith(next);
+            this.syncCardsMasonry();
+        }
+    }
+
+    subsSubText() {
+        const st = this.ui.subs || { y: new Date().getFullYear(), m: new Date().getMonth() };
+        const entries = this.subsMonthEntries(st.y, st.m);
+        const unpaid = entries.filter((o) => !o.paid);
+        const unpaidT = subTotalsText(unpaid);
+        return `${st.y}年${st.m + 1}月 · 共 <b>${entries.length}</b> 项订阅 · 待付 <b>${unpaid.length}</b> 项（<b>${esc(unpaidT.main)}</b>）`;
+    }
+
+    subsAnnualTotalText() {
+        const data = this.subsData();
+        const map = {};
+        (data.items || []).forEach((s) => {
+            if (!s || s.enabled === false) return;
+            const cur = s.currency || "CNY";
+            const amt = Number(s.amount) || 0;
+            const mult = s.cycle === "yearly" ? 1 : (s.cycle === "weekly" ? 52 : 12);
+            map[cur] = (map[cur] || 0) + amt * mult;
+        });
+        const keys = Object.keys(map);
+        if (!keys.length) return { main: "¥0.00", extra: "" };
+        keys.sort((a, b) => map[b] - map[a]);
+        return {
+            main: fmtSubMoney(map[keys[0]], keys[0]),
+            extra: keys.slice(1).map((k) => fmtSubMoney(map[k], k)).join(" · ")
+        };
+    }
+
+    subsPageHTML() {
+        const st = this.ui.subs || (this.ui.subs = { y: new Date().getFullYear(), m: new Date().getMonth(), sort: "date", filter: "all" });
+        const filterKey = st.filter || "all";
+        const sortKey = st.sort || "date";
+        const today = new Date();
+        const todayKey = fmtDateKey(today);
+        const entries = this.subsMonthEntries(st.y, st.m);
+        const paid = entries.filter((o) => o.paid);
+        const unpaid = entries.filter((o) => !o.paid);
+        const allT = subTotalsText(entries);
+        const paidT = subTotalsText(paid);
+        const unpaidT = subTotalsText(unpaid);
+        const annualT = this.subsAnnualTotalText();
+        const totalCnt = Math.max(0, entries.length);
+        const paidPct = totalCnt ? Math.round((paid.length / totalCnt) * 100) : 0;
+        const unpaidPct = totalCnt ? (100 - paidPct) : 0;
+
+        let list = entries.slice();
+        if (filterKey === "unpaid") list = list.filter((o) => !o.paid);
+        else if (filterKey === "paid") list = list.filter((o) => o.paid);
+        else if (filterKey === "monthly") list = list.filter((o) => (o.sub.cycle || "monthly") === "monthly");
+        else if (filterKey === "yearly") list = list.filter((o) => o.sub.cycle === "yearly");
+        else if (filterKey === "weekly") list = list.filter((o) => o.sub.cycle === "weekly");
+
+        if (sortKey === "amount") list.sort((a, b) => (Number(b.sub.amount) || 0) - (Number(a.sub.amount) || 0));
+        else if (sortKey === "name") list.sort((a, b) => a.sub.name.localeCompare(b.sub.name));
+        else list.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+        const filterPills = [
+            { key: "all", label: "全部", n: entries.length },
+            { key: "unpaid", label: "待付", n: unpaid.length },
+            { key: "paid", label: "已付", n: paid.length },
+            { key: "monthly", label: "月付" },
+            { key: "yearly", label: "年付" },
+            { key: "weekly", label: "周付" }
+        ].map((f) => `<button type="button" class="swh-subpage__pill${filterKey === f.key ? " is-on" : ""}" data-act="sub-filter" data-val="${f.key}">${f.label}${typeof f.n === "number" ? ` <em>${f.n}</em>` : ""}</button>`).join("");
+
+        const sortLabel = sortKey === "amount" ? "按金额" : (sortKey === "name" ? "按名称" : "按日期");
+
+        const rows = list.length ? list.map((o) => {
+            const cycleLabel = o.sub.cycle === "yearly" ? "年付" : (o.sub.cycle === "weekly" ? "周付" : "月付");
+            return `
+<div class="swh-subpage__row${o.paid ? " is-paid" : ""}">
+    <div class="swh-subpage__rmain" data-act="sub-edit" data-id="${esc(o.sub.id)}" title="点击编辑 ${esc(o.sub.name)}">
+        ${subIconHTML(o.sub, "swh-sub__rowico")}
+        <div class="swh-sub__rowmid">
+            <div class="swh-sub__rowname">${esc(o.sub.name)}<span class="swh-subpage__cycle">${cycleLabel}</span>${o.paid ? `<span class="swh-sub__paidtag">已付</span>` : ""}</div>
+            <div class="swh-sub__rowdate">${esc(fmtSubRelDate(o.dateKey, todayKey))} · 扣费日 ${esc(o.dateKey)}</div>
+        </div>
+    </div>
+    <div class="swh-subpage__ramt">${esc(fmtSubMoney(o.sub.amount, o.sub.currency))}</div>
+    <div class="swh-subpage__rops">
+        <button type="button" class="swh-subpage__paybtn${o.paid ? " is-on" : ""}" data-act="sub-toggle-paid" data-id="${esc(o.sub.id)}" data-date="${esc(o.dateKey)}" title="${o.paid ? "标为待付" : "标为已付"}">${o.paid ? "✓ 已付" : "标为已付"}</button>
+        <button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="sub-edit" data-id="${esc(o.sub.id)}" title="编辑" aria-label="编辑">${ICON.edit}</button>
+    </div>
+</div>`;
+        }).join("") : `<div class="swh-sub__empty">
+            <span>${entries.length ? "当前筛选下没有订阅项目" : "还没有订阅记录，点击右上角添加"}</span>
+            <button type="button" class="swh-btn swh-btn--mini" data-act="sub-add">${ICON.plus}<span>添加订阅</span></button>
+        </div>`;
+
+        return `
+<div class="swh-subpage">
+    <div class="swh-subpage__kpis">
+        <div class="swh-subpage__kpi is-accent">
+            <div class="swh-subkpi__label"><i class="swh-subkpi__dot is-accent"></i>本月剩余待付</div>
+            <div class="swh-subkpi__val">${esc(unpaidT.main)}</div>
+            <div class="swh-subkpi__meta">${unpaid.length} 项待付${unpaidT.extra ? ` · +${esc(unpaidT.extra)}` : ""}</div>
+        </div>
+        <div class="swh-subpage__kpi is-paid">
+            <div class="swh-subkpi__label"><i class="swh-subkpi__dot is-paid"></i>本月已支付</div>
+            <div class="swh-subkpi__val">${esc(paidT.main)}</div>
+            <div class="swh-subkpi__meta">${paid.length} 项已付 · ${paidPct}%${paidT.extra ? ` · +${esc(paidT.extra)}` : ""}</div>
+        </div>
+        <div class="swh-subpage__kpi is-total">
+            <div class="swh-subkpi__label"><i class="swh-subkpi__dot is-total"></i>本月总计</div>
+            <div class="swh-subkpi__val">${esc(allT.main)}</div>
+            <div class="swh-subkpi__meta">共 ${entries.length} 项${allT.extra ? ` · +${esc(allT.extra)}` : ""}</div>
+        </div>
+        <div class="swh-subpage__kpi is-year">
+            <div class="swh-subkpi__label"><i class="swh-subkpi__dot is-year"></i>预估年化支出</div>
+            <div class="swh-subkpi__val">${esc(annualT.main)}</div>
+            <div class="swh-subkpi__meta">${annualT.extra ? `+${esc(annualT.extra)} · ` : ""}按周期折算</div>
+        </div>
+    </div>
+    <div class="swh-subpage__main">
+        <div class="swh-subpage__calcol">
+            ${this.subCalHTML(st.y, st.m, entries, todayKey)}
+            <p class="swh-subpage__hint">点击日历上的应用图标可直接切换「已付 / 待付」状态</p>
+        </div>
+        <div class="swh-subpage__listcol">
+            <div class="swh-subpage__toolbar">
+                <div class="swh-subpage__pills">${filterPills}</div>
+                <button type="button" class="swh-sub__sort" data-act="sub-sort" title="点击切换排序方式">${esc(sortLabel)} <span class="swh-sub__chev">⌄</span></button>
+            </div>
+            <div class="swh-subpage__list">${rows}</div>
+        </div>
+    </div>
+</div>`;
+    }
+
+    toggleSubPaid(id, dateKey) {
+        if (!id || !dateKey) return;
+        const data = this.subsData();
+        const sub = (data.items || []).find((x) => x.id === id);
+        if (!sub) return;
+        if (!data.paid || typeof data.paid !== "object") data.paid = {};
+        const key = `${id}:${dateKey}`;
+        if (data.paid[key]) {
+            delete data.paid[key];
+            showMessage(`已标记「${sub.name}」为待付`, 1600, "info");
+        } else {
+            data.paid[key] = true;
+            showMessage(`已标记「${sub.name}」为已付`, 1600, "info");
+        }
+        this.plugin.saveSubs();
+        this.rerenderSubsCard();
+    }
+
+    openSubModal(id) {
+        const data = this.subsData();
+        const editing = !!id;
+        const existing = editing ? (data.items || []).find((x) => x.id === id) : null;
+        if (editing && !existing) return;
+        const st = this.ui.subs || { y: new Date().getFullYear(), m: new Date().getMonth() };
+        const defaultDate = `${st.y}-${pad2(st.m + 1)}-${pad2(Math.min(new Date().getDate(), new Date(st.y, st.m + 1, 0).getDate()))}`;
+        const draft = existing
+            ? Object.assign({}, existing)
+            : { id: uid("sub"), name: "", amount: "", currency: "CNY", cycle: "monthly", startDate: defaultDate, iconKey: "bilibili", iconUrl: "", emoji: "", color: "#fb7299", note: "", enabled: true };
+        const occKey = existing ? `${existing.id}:${subOccurrencesInMonth(existing, st.y, st.m)[0] ? subOccurrencesInMonth(existing, st.y, st.m)[0].dateKey : draft.startDate}` : "";
+        const isPaid = existing ? !!(data.paid && data.paid[occKey]) : false;
+
+        this._subDraft = {
+            id: draft.id,
+            editing,
+            iconKey: draft.iconKey || "custom",
+            currency: draft.currency || "CNY",
+            cycle: draft.cycle || "monthly",
+            paid: isPaid,
+            occKey
+        };
+
+        const presetHTML = SUB_PRESETS.map((p) => `<button type="button" class="swh-subform__preset${draft.iconKey === p.key ? " is-on" : ""}" data-act="sub-preset" data-preset="${esc(p.key)}" title="${esc(p.name)}">${p.svg}</button>`).join("");
+        const currHTML = SUB_CURRENCIES.map((c) => `<button type="button" class="swh-subform__segbtn${draft.currency === c.key ? " is-on" : ""}" data-act="sub-curr" data-val="${esc(c.key)}">${esc(c.symbol)} ${esc(c.key)}</button>`).join("");
+        const cycleHTML = SUB_CYCLES.map((c) => `<button type="button" class="swh-subform__segbtn${draft.cycle === c.key ? " is-on" : ""}" data-act="sub-cycle" data-val="${esc(c.key)}">${esc(c.label)}</button>`).join("");
+
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">${editing ? "编辑订阅" : "添加订阅"}</div>
+        <div class="swh-modal__sub">${editing ? "修改扣费日期、金额或本月已付状态" : "选个常用图标或自定义名称与扣费日"}</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-subform">
+    <div class="swh-subform__f">
+        <span>快捷图标</span>
+        <div class="swh-subform__presets">${presetHTML}</div>
+    </div>
+    <div class="swh-subform__row">
+        <label class="swh-subform__f"><span>服务名称</span><input class="swh-input" type="text" data-sub-name value="${esc(draft.name)}" placeholder="如 Spotify / iCloud+" maxlength="40"></label>
+        <label class="swh-subform__f"><span>金额</span><input class="swh-input" type="number" step="0.01" min="0" data-sub-amount value="${draft.amount !== "" ? esc(String(draft.amount)) : ""}" placeholder="12.99"></label>
+    </div>
+    <div class="swh-subform__row">
+        <div class="swh-subform__f"><span>币种</span><div class="swh-subform__seg">${currHTML}</div></div>
+        <div class="swh-subform__f"><span>周期</span><div class="swh-subform__seg">${cycleHTML}</div></div>
+    </div>
+    <div class="swh-subform__row">
+        <label class="swh-subform__f"><span>扣费日期</span><input class="swh-input" type="date" data-sub-date value="${esc(draft.startDate)}"></label>
+        <div class="swh-subform__f"><span>当前月状态</span><button type="button" class="swh-subform__paidbtn${isPaid ? " is-on" : ""}" data-act="sub-modal-paid" aria-pressed="${isPaid ? "true" : "false"}"><span>${isPaid ? "✓ 已支付" : "待支付"}</span></button></div>
+    </div>
+    <label class="swh-subform__f"><span>自定义图标 URL <em>可选</em></span><input class="swh-input" type="text" data-sub-iconurl value="${esc(draft.iconUrl || "")}" placeholder="留空使用上方预设图标" maxlength="600" spellcheck="false"></label>
+</div>
+<div class="swh-modal__foot">
+    ${editing ? `<button type="button" class="swh-bmform__del" data-act="sub-del" data-id="${esc(draft.id)}">${ICON.trash}<span>删除订阅</span></button>` : "<span></span>"}
+    <div class="swh-bmform__ops">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="modal-primary">${editing ? "保存" : "添加"}</button>
+    </div>
+</div>`, "swh-modal__box--sm swh-modal__box--sub", "subscription");
+        setTimeout(() => {
+            const inp = this.modalEl && this.modalEl.querySelector("[data-sub-name]");
+            if (inp) inp.focus();
+        }, 30);
+    }
+
+    saveSubModal() {
+        if (!this.modalEl || this._modalKey !== "subscription") return;
+        const d = this._subDraft || {};
+        const nameInp = this.modalEl.querySelector("[data-sub-name]");
+        const amtInp = this.modalEl.querySelector("[data-sub-amount]");
+        const dateInp = this.modalEl.querySelector("[data-sub-date]");
+        const urlInp = this.modalEl.querySelector("[data-sub-iconurl]");
+
+        const name = String(nameInp ? nameInp.value : "").trim().slice(0, 40);
+        if (!name) { showMessage("请输入服务名称", 1800, "error"); if (nameInp) nameInp.focus(); return; }
+        const amount = Math.max(0, parseFloat(amtInp ? amtInp.value : "0") || 0);
+        const startDate = dateInp && /^\d{4}-\d{2}-\d{2}$/.test(dateInp.value) ? dateInp.value : fmtDateKey(new Date());
+        const iconUrlRaw = String(urlInp ? urlInp.value : "").trim();
+        const iconUrl = /^https?:\/\//i.test(iconUrlRaw) ? iconUrlRaw.slice(0, 600) : "";
+
+        const data = this.subsData();
+        const preset = SUB_PRESETS.find((p) => p.key === d.iconKey);
+        const rec = {
+            id: d.id || uid("sub"),
+            name,
+            amount: Math.round(amount * 100) / 100,
+            currency: d.currency || "CNY",
+            cycle: d.cycle || "monthly",
+            startDate,
+            iconKey: iconUrl ? "custom" : (preset ? preset.key : "custom"),
+            iconUrl,
+            emoji: "",
+            color: preset ? preset.color : "#4b55c8",
+            note: "",
+            enabled: true
+        };
+
+        if (d.editing) {
+            const idx = data.items.findIndex((x) => x.id === rec.id);
+            if (idx >= 0) data.items[idx] = Object.assign({}, data.items[idx], rec);
+        } else {
+            data.items.push(rec);
+        }
+        const st = this.ui.subs || { y: new Date().getFullYear(), m: new Date().getMonth() };
+        const occ = subOccurrencesInMonth(rec, st.y, st.m)[0];
+        if (occ) {
+            if (!data.paid || typeof data.paid !== "object") data.paid = {};
+            const pk = `${rec.id}:${occ.dateKey}`;
+            if (d.paid) data.paid[pk] = true;
+            else delete data.paid[pk];
+        }
+        this.plugin.saveSubs();
+        this.closeModal();
+        this.rerenderSubsCard();
+        showMessage(d.editing ? `已更新「${rec.name}」` : `已添加「${rec.name}」`, 1800, "info");
+    }
+
+    deleteSub(id) {
+        if (!id) return;
+        const data = this.subsData();
+        const idx = (data.items || []).findIndex((x) => x.id === id);
+        if (idx < 0) return;
+        const name = data.items[idx].name;
+        data.items.splice(idx, 1);
+        if (data.paid && typeof data.paid === "object") {
+            Object.keys(data.paid).forEach((k) => { if (k.startsWith(`${id}:`)) delete data.paid[k]; });
+        }
+        this.plugin.saveSubs();
+        this.closeModal();
+        this.rerenderSubsCard();
+        showMessage(`已删除「${name}」`, 1800, "info");
+    }
+
+    openSubInfoModal() {
+        const st = this.ui.subs || { y: new Date().getFullYear(), m: new Date().getMonth() };
+        const entries = this.subsMonthEntries(st.y, st.m);
+        const paid = entries.filter((o) => o.paid);
+        const unpaid = entries.filter((o) => !o.paid);
+        const allT = subTotalsText(entries);
+        const unpaidT = subTotalsText(unpaid);
+        const paidT = subTotalsText(paid);
+
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">订阅统计（${st.y}年${st.m + 1}月）</div>
+        <div class="swh-modal__sub">点击日历上的应用图标可直接切换已付/待付状态</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-subinfo">
+    <div class="swh-subinfo__grid">
+        <div class="swh-subinfo__stat"><span>本月总计</span><b>${esc(allT.main)}</b><em>${entries.length} 项</em></div>
+        <div class="swh-subinfo__stat"><span>已支付</span><b>${esc(paidT.main)}</b><em>${paid.length} 项</em></div>
+        <div class="swh-subinfo__stat"><span>剩余待付</span><b>${esc(unpaidT.main)}</b><em>${unpaid.length} 项</em></div>
+    </div>
+    <p class="swh-subinfo__tip">数据保存在本地 <code>subscriptions.json</code>。初次打开包含 6 条可编辑示例数据（Notion、Google One、Spotify、Figma、Dropbox、Netflix），你可以直接修改或清空。</p>
+    <div class="swh-subinfo__acts">
+        <button type="button" class="swh-btn swh-btn--mini" data-act="sub-add">${ICON.plus}<span>添加订阅</span></button>
+        <button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="sub-reset-demo">恢复示例</button>
+        <button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="sub-clear-all">清空全部</button>
+    </div>
+</div>`, "swh-modal__box--sm", "subinfo");
+    }
+
+    /* ---------------- 书房联动卡片 ---------------- */
+
+    readerPalette(title) {
+        let h = 0;
+        const str = String(title || "");
+        for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+        return READER_COVER_PALETTES[h % READER_COVER_PALETTES.length];
+    }
+
+    readerBookHTML(b, i, n) {
+        const pal = this.readerPalette(b.title);
+        const title = esc(b.title);
+        const author = esc(b.author || "未知作者");
+        const pct = Math.max(0, Math.min(100, Number(b.pct) || 0));
+        const status = b.status === "finished" ? "已读完" : (b.status === "reading" ? (pct > 0 ? `在读 ${Math.round(pct)}%` : "在读") : "未开始");
+        const phase = (i + 0.5) / Math.max(1, n);
+        const lift = Math.round(15 * Math.pow(Math.sin(Math.PI * phase), 1.25));
+        const tilt = Math.round(24 * Math.cos(Math.PI * phase)) / 10;
+        const cover = b.cover ? `<img class="swh-rbook__img" src="${esc(b.cover)}" alt="" loading="lazy" decoding="async">` : "";
+        return `<button type="button" class="swh-rbook${b.status === "reading" ? " is-reading" : ""}" data-act="reader-open" data-id="${esc(b.id)}" title="${title}${b.author ? ` · ${author}` : ""} · ${status}，点击打开阅读" aria-label="${title} · ${status}" style="--lift:${lift}px;--tilt:${tilt}deg;--cov-a:${pal[0]};--cov-b:${pal[1]}">
+        <span class="swh-rbook__art">
+            <span class="swh-rbookcover" aria-hidden="true">${cover}<span class="swh-rbookcover__kicker">SWC · ${esc(b.format || "BOOK")}</span><span class="swh-rbookcover__title">${title}</span><span class="swh-rbookcover__author">${author}</span></span>
+            <span class="swh-rbook__pbar" aria-hidden="true"><i style="width:${pct}%"></i></span>
+        </span>
+        <span class="swh-rbook__name">${title}</span>
+        <span class="swh-rbook__meta">${status}</span>
+    </button>`;
+    }
+
+    cardReaderHTML() {
+        const r = this.data.reader || readerEmpty();
+        const books = r.books || [];
+        const ideas = r.ideas || [];
+        const tab = (this.ui.reader && this.ui.reader.tab) === "ideas" ? "ideas" : "books";
+        const bits = [];
+        if (books.length) {
+            bits.push(`${r.total} 本`);
+            bits.push(`在读 ${r.reading}`);
+            if (r.finished) bits.push(`读完 ${r.finished}`);
+            if (r.todayMin) bits.push(`今日 ${r.todayMin} 分钟`);
+            if (tab === "books") bits.push("悬停暂停");
+        }
+        const ideaBits = [];
+        if (r.ideaTotal) ideaBits.push(`${r.ideaTotal} 条想法`);
+        if (r.markTotal && r.markTotal > r.ideaTotal) ideaBits.push(`共 ${r.markTotal} 条划线`);
+        const sub = !this.loaded
+            ? "正在载入…"
+            : (tab === "ideas"
+                ? (ideaBits.length ? ideaBits.join(" · ") : "阅读时的划线与想法记录")
+                : (bits.length ? bits.join(" · ") : "书籍封面排成拱形书廊，自动循环滑动"));
+        let inner;
+        if (!this.loaded) {
+            inner = `<div class="swh-skel">正在载入书房…</div>`;
+        } else if (tab === "ideas") {
+            if (!ideas.length) {
+                inner = `<div class="swh-emptybox">
+                    <div class="swh-emptybox__tx"><b>还没有阅读想法</b><span>在书房阅读时选中文字并点击「想法」记录，会自动同步到这里</span></div>
+                </div>`;
+            } else {
+                inner = `<div class="swh-rideas">${ideas.map((it) => {
+                    const hl = READER_HL_COLORS[it.color] || READER_HL_COLORS.yellow;
+                    return `<button type="button" class="swh-ridea" data-act="reader-idea-open" data-mark="${esc(it.id)}" data-id="${esc(it.bookId)}" style="--hl:${hl}" title="点击跳转到读书笔记中的这条想法">
+                        <span class="swh-ridea__note">${esc(it.note)}</span>
+                        ${it.text ? `<span class="swh-ridea__quote">${esc(it.text)}</span>` : ""}
+                        <span class="swh-ridea__foot"><span class="swh-ridea__book">《${esc(it.bookTitle)}》</span>${it.time ? `<span class="swh-ridea__time">${esc(fmtNoteTime(it.time))}</span>` : ""}</span>
+                    </button>`;
+                }).join("")}</div>`;
+            }
+        } else if (!books.length) {
+            inner = `<div class="swh-emptybox">
+                <div class="swh-emptybox__tx"><b>书房里还没有书</b><span>在书房导入 EPUB、TXT 或 Markdown 后，书封会自动排进这条拱形书廊</span></div>
+                <button type="button" class="swh-btn swh-btn--mini" data-act="reader-go">${ICON.book}<span>打开书房</span></button>
+            </div>`;
+        } else if (books.length === 1) {
+            inner = `<div class="swh-readerwrap swh-readerwrap--single" title="点击书封打开阅读">${this.readerBookHTML(books[0], 0, 1)}</div>`;
+        } else {
+            const one = books.map((b, i) => this.readerBookHTML(b, i, books.length)).join("");
+            const step = 100; // 书封宽 86 + 间距 14
+            const groupW = books.length * step;
+            const reps = Math.min(8, Math.max(3, Math.ceil(1180 / groupW) + 1));
+            const groups = Array.from({ length: reps }, () => `<div class="swh-rgroup">${one}</div>`).join("");
+            const dur = Math.max(52, Math.round(groupW / 11)); // 11px/s，比初版慢一半
+            inner = `<div class="swh-readerwrap" title="悬停暂停 · 点击书封打开阅读"><div class="swh-readertrack" style="--rd-shift:${groupW}px;--rd-dur:${dur}s">${groups}</div></div>`;
+        }
+        return `
+<section class="swh-card" data-card="reader">
+    <div class="swh-card__head">
+        ${this.gripHTML("reader")}
+        <span class="swh-card__ico">${ICON.book}</span>
+        <div class="swh-card__titles"><span class="swh-card__title">书房</span><span class="swh-card__sub">${sub}</span></div>
+        <div class="swh-card__ops">
+            <div class="swh-qseg" role="tablist" aria-label="切换书房视图">
+                <button type="button" class="${tab === "books" ? "is-on" : ""}" role="tab" aria-selected="${tab === "books" ? "true" : "false"}" data-act="reader-tab" data-tab="books">书籍</button>
+                <button type="button" class="${tab === "ideas" ? "is-on" : ""}" role="tab" aria-selected="${tab === "ideas" ? "true" : "false"}" data-act="reader-tab" data-tab="ideas">想法</button>
+            </div>
+        </div>
+    </div>
+    ${inner}
 </section>`;
     }
 
@@ -2851,15 +5553,23 @@ class Hub {
     notesPageHTML() {
         const cfg = this.plugin.config;
         const append = cfg.noteMode === "append" && cfg.noteDoc && cfg.noteDoc.id;
+        const m = this.notePageModel();
+        const len = String(this.draftNotePage || "").length;
+        const tabs = [["all", "全部"], ["pinned", "置顶"]];
+        const tabHTML = tabs.map(([k, lab]) => `<button type="button" class="swh-notetab${m.filter === k ? " is-on" : ""}" data-act="note-filter" data-f="${k}" aria-pressed="${m.filter === k ? "true" : "false"}">${lab}<em>${m.counts[k]}</em></button>`).join("");
         return `<div class="swh-noteswrap">
     <div class="swh-notecompose swh-notecompose--page">
-        <textarea data-draft="note-page" rows="3" placeholder="写下此刻的想法、突然想到的点子、待会儿要做的事…">${esc(this.draftNotePage || "")}</textarea>
+        <textarea data-draft="note-page" rows="3" maxlength="2000" placeholder="写下此刻的想法、突然想到的点子、待会儿要做的事…">${esc(this.draftNotePage || "")}</textarea>
         <div class="swh-notecompose__foot">
             <span class="swh-notecompose__hint">${esc(isMac() ? "⌘" : "Ctrl")} + Enter 保存${append ? ` · 同时追加到「${esc(cfg.noteDoc.title)}」` : ""}</span>
-            <button type="button" class="swh-btn swh-btn--primary" data-act="note-add">记录</button>
+            <span class="swh-notecount" data-notecount>${len}/2000</span>
         </div>
     </div>
-    <div class="swh-notelist swh-notelist--page">${this.notesListHTML(9999)}</div>
+    <div class="swh-notetools">
+        <div class="swh-notetabs" role="group" aria-label="随记筛选">${tabHTML}</div>
+        <label class="swh-notesearch">${ICON.search}<input type="text" data-note-q value="${esc(m.q)}" placeholder="搜索随记…" maxlength="80" autocomplete="off" spellcheck="false" aria-label="搜索随记"></label>
+    </div>
+    <div class="swh-notelist swh-notelist--page swh-notepagelist">${this.notePageListInnerHTML(m)}</div>
 </div>`;
     }
 
@@ -2867,8 +5577,10 @@ class Hub {
 
     railHTML() {
         const cfg = this.plugin.config;
-        const hidden = cfg.hiddenCards || [];
+        const cardState = this.getCardState();
+        const hidden = cardState.hidden;
         const makers = {
+            weather: () => this.weatherHTML(),
             calendar: () => this.calendarHTML(),
             usage: () => this.usageHTML(),
             heatmap: () => this.heatmapHTML(),
@@ -2876,10 +5588,81 @@ class Hub {
             focus: () => this.focusHTML()
         };
         const projectOff = !!(this.data.nodes && this.data.nodes.pluginOn === false);
-        const order = normalizeOrder(cfg.railOrder, RAIL_KEYS);
+        const order = cardState.railOrder;
         const parts = order.filter((k) => makers[k] && !hidden.includes(k) && !this.plugin.cardLocked(k) && !(k === "project" && projectOff)).map((k) => makers[k]());
         if (!parts.length) return "";
         return `<aside class="swh-rail"><div class="swh-railcard">${parts.join("")}</div></aside>`;
+    }
+
+    weatherHTML() {
+        const cfg = this.plugin.config || {};
+        const rawPrev = this.data.weather || this.plugin.weather;
+        const w = normalizeWeather(rawPrev);
+        const loading = !!(rawPrev && rawPrev.loading);
+        const city = w.place || w.city || cfg.weatherCity || WEATHER_DEFAULT_CITY;
+        const sub = `${city}${w.region ? ` · ${w.region}` : ""}`;
+        const refreshBtn = `<button type="button" class="swh-ibtn swh-ibtn--ghost swh-wx__refresh${loading ? " is-loading" : ""}" data-act="weather-refresh" title="${loading ? "正在更新天气…" : "刷新天气"}" aria-label="刷新天气"${loading ? " disabled" : ""}>${ICON.refresh}</button>`;
+        const head = `
+    <div class="swh-rhead">
+        ${this.gripHTML("weather")}
+        <span class="swh-rhead__ico">${ICON.sun}</span>
+        <b class="swh-rhead__title">天气</b>
+        <span class="swh-rhead__sub">${esc(sub)}</span>
+        <div class="swh-rhead__pills">${refreshBtn}</div>
+    </div>`;
+        if (!w.current) {
+            const body = loading
+                ? `<span class="swh-wx__spinner" aria-hidden="true"></span><span>正在获取${esc(city)}天气…</span>`
+                : `<span class="swh-wx__emptyico">${weatherIcon(3, true, 32, "swh-wxglyph")}</span><span>${esc(w.error || "暂时没有天气数据")}</span><button type="button" class="swh-btn swh-btn--mini" data-act="weather-refresh">重试</button>`;
+            return `
+<div class="swh-rcard swh-rcard--weather" data-card="weather">
+    ${head}
+    <div class="swh-wx swh-wx--empty">${body}</div>
+</div>`;
+        }
+        const cur = w.current;
+        const label = weatherLabel(cur.code, cur.isDay);
+        const meta = [];
+        if (cur.feels !== null) meta.push(`体感 ${cur.feels}°`);
+        if (cur.humidity !== null) meta.push(`湿度 ${cur.humidity}%`);
+        if (cur.wind !== null) meta.push(`风 ${cur.wind} km/h`);
+        const today = w.daily[0];
+        const todayRange = today ? `今日 ${today.max}° / ${today.min}°` : "";
+        const days = w.daily.map((d, i) => {
+            const dt = new Date(String(d.date || "").replace(/-/g, "/"));
+            const name = i === 0 ? "今天" : (isNaN(dt.getTime()) ? "" : `周${WEEKDAY_CN[dt.getDay()]}`);
+            const tip = `${d.date || ""} ${weatherLabel(d.code, true)} ${d.max}° / ${d.min}°${d.pop !== null ? ` · 降水概率 ${d.pop}%` : ""}`.trim();
+            return `<div class="swh-wx__day${i === 0 ? " is-today" : ""}" title="${esc(tip)}">
+            <span class="swh-wx__dname">${esc(name)}</span>
+            ${weatherIcon(d.code, true, 20, "swh-wxglyph swh-wx__dico")}
+            <span class="swh-wx__dtemp"><b>${d.max}°</b><i>${d.min}°</i></span>
+        </div>`;
+        }).join("");
+        const up = new Date(w.updatedAt);
+        const upTxt = `${pad2(up.getHours())}:${pad2(up.getMinutes())}`;
+        const geoLabel = w.geoSource === "osm" ? "© OpenStreetMap / Open-Meteo" : "Open-Meteo";
+        const foot = w.error
+            ? `<div class="swh-wx__foot is-err">${esc(w.error)}${loading ? "" : " · 点右上角刷新重试"}</div>`
+            : `<div class="swh-wx__foot">${loading ? "正在更新…" : `更新于 ${upTxt} · 数据来自 ${geoLabel}`}</div>`;
+        return `
+<div class="swh-rcard swh-rcard--weather" data-card="weather">
+    ${head}
+    <div class="swh-wx">
+        <div class="swh-wx__now">
+            <div class="swh-wx__main">
+                <span class="swh-wx__temp">${cur.temp}<i>°</i></span>
+                <div class="swh-wx__cond">
+                    <b>${esc(label)}</b>
+                    ${todayRange ? `<span>${todayRange}</span>` : ""}
+                </div>
+            </div>
+            ${weatherIcon(cur.code, cur.isDay, 54, "swh-wxglyph swh-wx__bigico")}
+        </div>
+        ${meta.length ? `<div class="swh-wx__meta">${meta.map((m) => `<span>${m}</span>`).join("")}</div>` : ""}
+        ${days ? `<div class="swh-wx__days">${days}</div>` : ""}
+        ${foot}
+    </div>
+</div>`;
     }
 
     calendarHTML() {
@@ -3180,7 +5963,7 @@ class Hub {
         this._gallerySpotIdx = 0;
         const cfg = this.plugin.config;
         if (this.page !== "home" || cfg.galleryStyle !== "spotlight") return;
-        if ((cfg.hiddenCards || []).includes("gallery") || this.plugin.cardLocked("gallery")) return;
+        if (this.getCardState().has("gallery") || this.plugin.cardLocked("gallery")) return;
         if (this.data.gallery && this.data.gallery.pluginOn === false) return;
         const photos = this.visibleGalleryPhotos();
         if (photos.length < 2) return;
@@ -3250,34 +6033,60 @@ class Hub {
     settingsHTML() {
         const cfg = this.plugin.config;
         const notebooks = this.plugin.notebooks || [];
-        const hidden = cfg.hiddenCards || [];
+        const cardsScope = this.cardsScope();
+        const cardState = this.getCardState(cardsScope);
+        const hidden = cardState.hidden;
         const todaySec = (this.plugin.usage.days || {})[fmtDateKey(new Date())] || 0;
 
         const galleryOff = !!(this.data.gallery && this.data.gallery.pluginOn === false);
         const projectOff = !!(this.data.nodes && this.data.nodes.pluginOn === false);
+        const readerOff = !!(this.data.reader && this.data.reader.pluginOn === false);
         const proInfo = this.plugin.proInfo();
+        const cardsTab = this._cardsTab === "pro" ? "pro" : "normal";
+        const isProTab = cardsTab === "pro";
         const toggle = (key, label, desc, on, warn, locked) => {
             const isRail = RAIL_KEYS.includes(key);
-            const keys = isRail ? (cfg.railOrder || RAIL_KEYS) : (cfg.cardOrder || CARD_KEYS);
-            const idx = keys.indexOf(key);
+            const keys = isRail ? cardState.railOrder : cardState.cardOrder;
+            const keyIsPro = PRO_CARD_KEYS.includes(key);
+            const sameGroup = keys.filter((k) => PRO_CARD_KEYS.includes(k) === keyIsPro);
+            const gi = sameGroup.indexOf(key);
             const tip = locked ? "Pro 联动卡片，点击输入激活码" : (on ? "点击隐藏" : "点击显示");
             return `
 <div class="swh-toggle${locked ? " is-locked" : ""}" data-toggle-card="${key}">
     <div class="swh-toggle__tx"><b>${label}${locked ? ' <span class="swh-probadge">PRO</span>' : ""}</b><span${warn ? ' class="swh-toggle__warn"' : ""}>${desc}</span></div>
     <div class="swh-mvbtns">
-        <button type="button" class="swh-mvbtn swh-mvbtn--up" data-act="card-up" data-card="${key}" title="上移" aria-label="上移"${idx <= 0 ? " disabled" : ""}>${ICON.chevD}</button>
-        <button type="button" class="swh-mvbtn" data-act="card-down" data-card="${key}" title="下移" aria-label="下移"${idx === -1 || idx >= keys.length - 1 ? " disabled" : ""}>${ICON.chevD}</button>
+        <button type="button" class="swh-mvbtn swh-mvbtn--up" data-act="card-up" data-card="${key}" title="上移" aria-label="上移"${gi <= 0 ? " disabled" : ""}>${ICON.chevD}</button>
+        <button type="button" class="swh-mvbtn" data-act="card-down" data-card="${key}" title="下移" aria-label="下移"${gi === -1 || gi >= sameGroup.length - 1 ? " disabled" : ""}>${ICON.chevD}</button>
     </div>
     <button type="button" class="swh-switch${on ? " is-on" : ""}${locked ? " is-locked" : ""}" role="switch" aria-checked="${on ? "true" : "false"}"${locked ? ' aria-disabled="true"' : ""} data-act="toggle-card" data-card="${key}" data-on="${on ? 0 : 1}" title="${tip}"><i></i></button>
 </div>`;
         };
-        const orderedCards = normalizeOrder(cfg.cardOrder, CARD_KEYS).map((k) => CARDS.find((c) => c.key === k))
-            .concat(normalizeOrder(cfg.railOrder, RAIL_KEYS).map((k) => CARDS.find((c) => c.key === k)))
+        const allCards = cardState.cardOrder.map((k) => CARDS.find((c) => c.key === k))
+            .concat(cardState.railOrder.map((k) => CARDS.find((c) => c.key === k)))
             .filter(Boolean);
+        const normalCards = allCards.filter((c) => !PRO_CARD_KEYS.includes(c.key));
+        const proCards = allCards.filter((c) => PRO_CARD_KEYS.includes(c.key));
+        const shownCards = isProTab ? proCards : normalCards;
+        const navOrder = normalizeOrder(cfg.navOrder, NAV_MID_KEYS);
+        const hiddenNav = cfg.hiddenNav || [];
+        const navRowHTML = (k, i) => {
+            const locked = k === "subscriptions" && !proInfo;
+            const off = locked || hiddenNav.includes(k);
+            return `
+<div class="swh-toggle swh-navrow${off ? " is-off" : ""}${locked ? " is-locked" : ""}" draggable="true" data-drag="nav" data-id="${k}">
+    <span class="swh-grip" title="拖动调整顺序" aria-hidden="true">${ICON.grip}</span>
+    <div class="swh-toggle__tx"><b>${NAV_META[k].label}${locked ? `<em class="swh-protag">PRO</em>` : ""}</b><span>${locked ? "需激活 Pro · " : (off ? "已隐藏 · " : "")}${NAV_META[k].desc}</span></div>
+    <div class="swh-mvbtns">
+        <button type="button" class="swh-mvbtn swh-mvbtn--up" data-act="nav-up" data-nav="${k}" title="上移" aria-label="上移"${i <= 0 ? " disabled" : ""}>${ICON.chevD}</button>
+        <button type="button" class="swh-mvbtn" data-act="nav-down" data-nav="${k}" title="下移" aria-label="下移"${i >= navOrder.length - 1 ? " disabled" : ""}>${ICON.chevD}</button>
+    </div>
+    <button type="button" class="swh-switch${off ? "" : " is-on"}" role="switch" aria-checked="${off ? "false" : "true"}" data-act="toggle-nav" data-nav="${k}" title="${locked ? "需激活 Pro 后开启" : (off ? "点击显示到顶栏" : "点击从顶栏隐藏")}"><i></i></button>
+</div>`;
+        };
 
 
         return `<div class="swh-settings">
-<section class="swh-optscard">
+<section class="swh-optscard" data-setsec="look">
     <div class="swh-optscard__head">
         <span class="swh-optscard__ico">${ICON.palette}</span>
         <div class="swh-optscard__titles"><div class="swh-optscard__title">外观</div><div class="swh-optscard__sub">夜间模式与皮肤；面板、弹窗和下拉都会跟着变。选「跟随思源」时自动取思源自己的明暗主题（目前仅适配写味主题）</div></div>
@@ -3292,10 +6101,6 @@ class Hub {
             <div class="swh-skins">${skinsHTML(cfg)}</div>
         </div>
         <div class="swh-look__row">
-            <span class="swh-look__label">布局</span>
-            <div class="swh-seg">${LAYOUTS.map((l) => `<button type="button" class="${cfg.layout === l.key ? "is-on" : ""}" data-act="set-layout" data-layout="${l.key}">${l.label}</button>`).join("")}</div>
-        </div>
-        <div class="swh-look__row">
             <span class="swh-look__label">氛围</span>
             <div class="swh-seg">${AMBIENCES.map((a) => `<button type="button" class="${cfg.ambience === a.key ? "is-on" : ""}" data-act="set-amb" data-amb="${a.key}">${a.label}</button>`).join("")}</div>
         </div>
@@ -3306,10 +6111,31 @@ class Hub {
     </div>
 </section>
 
-<section class="swh-optscard${cfg.showGreeting ? "" : " is-off"}">
+<section class="swh-optscard" data-setsec="nav">
+    <div class="swh-optscard__head">
+        <span class="swh-optscard__ico">${ICON.layout}</span>
+        <div class="swh-optscard__titles"><div class="swh-optscard__title">顶栏导航</div><div class="swh-optscard__sub">显示、隐藏或调整顶部页面顺序；总览和设置始终保留，立即生效</div></div>
+    </div>
+    <div class="swh-toggles swh-navlist">
+        <div class="swh-toggle swh-navrow is-fixed">
+            <span class="swh-grip is-off" aria-hidden="true">${ICON.grip}</span>
+            <div class="swh-toggle__tx"><b>总览</b><span>始终显示在顶栏最前</span></div>
+            <span class="swh-navtag">固定</span>
+        </div>
+        ${navOrder.map((k, i) => navRowHTML(k, i)).join("")}
+        <div class="swh-toggle swh-navrow is-fixed">
+            <span class="swh-grip is-off" aria-hidden="true">${ICON.grip}</span>
+            <div class="swh-toggle__tx"><b>设置</b><span>始终显示在顶栏最后</span></div>
+            <span class="swh-navtag">固定</span>
+        </div>
+    </div>
+    <div class="swh-toggles__foot"><span>拖动行或点小箭头调整顺序；关闭开关只是隐藏入口，页面数据不会删除</span><button type="button" class="swh-btn swh-btn--mini" data-act="nav-reset">恢复默认</button></div>
+</section>
+
+<section class="swh-optscard${cfg.showGreeting ? "" : " is-off"}" data-setsec="greet">
     <div class="swh-optscard__head">
         <span class="swh-optscard__ico">${ICON.home}</span>
-        <div class="swh-optscard__titles"><div class="swh-optscard__title">问候语</div><div class="swh-optscard__sub">顶部问候条里的称呼与每日一句</div></div>
+        <div class="swh-optscard__titles"><div class="swh-optscard__title">问候语</div><div class="swh-optscard__sub">仅总览页顶部显示称呼与每日一句</div></div>
         <button type="button" class="swh-switch${cfg.showGreeting ? " is-on" : ""}" role="switch" aria-checked="${cfg.showGreeting ? "true" : "false"}" data-act="toggle-greeting" data-on="${cfg.showGreeting ? 0 : 1}" title="${cfg.showGreeting ? "点击隐藏问候语" : "点击显示问候语"}"><i></i></button>
     </div>
     <div class="swh-form">
@@ -3339,34 +6165,63 @@ class Hub {
     </div>
 </section>
 
-<section class="swh-optscard">
+<section class="swh-optscard" data-setsec="weather">
     <div class="swh-optscard__head">
-        <span class="swh-optscard__ico">${ICON.doc}</span>
-        <div class="swh-optscard__titles"><div class="swh-optscard__title">卡片</div><div class="swh-optscard__sub">打开、隐藏或调整主页与右栏卡片顺序；立即生效</div></div>
+        <span class="swh-optscard__ico">${ICON.sun}</span>
+        <div class="swh-optscard__titles"><div class="swh-optscard__title">天气</div><div class="swh-optscard__sub">天气卡片：当前天气与未来 3 天预报，数据来自 Open-Meteo（免费、无需密钥，需联网；区县名回退 OpenStreetMap 匹配）</div></div>
     </div>
-    <div class="swh-look swh-gstylecfg">
+    <div class="swh-form">
+        <div class="swh-field">
+            <label>城市</label>
+            <div class="swh-field__ctl">
+                <input class="swh-input" type="text" data-set="weatherCity" value="${esc(cfg.weatherCity)}" placeholder="成都（可填城市或区县）" maxlength="24">
+                <button type="button" class="swh-btn swh-btn--mini" data-act="weather-refresh" title="按当前城市重新获取天气">${this.data.weather && this.data.weather.loading ? "更新中…" : "刷新天气"}</button>
+                <span class="swh-field__hint">输入中文城市名，失焦自动保存并刷新；如「都江堰」「拉萨」</span>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="swh-optscard swh-cards-section" data-setsec="cards">
+    <div class="swh-optscard__head swh-optscard__head--cards">
+        <span class="swh-optscard__ico">${ICON.doc}</span>
+        <div class="swh-optscard__titles"><div class="swh-optscard__title">卡片</div><div class="swh-optscard__sub">${isProTab ? "收费功能：Pro 联动卡片与授权；激活后可开启并调整顺序" : (this.viewScope === "dock" ? "只调整思源侧栏里显示的卡片，立即生效" : "打开、隐藏或调整卡片顺序；主页与思源侧栏可分别设置，立即生效")}</div></div>
+        <div class="swh-seg swh-cardtab" role="group" aria-label="常规与 Pro 功能切换">
+            <button type="button" class="${isProTab ? "" : "is-on"}" data-act="set-cards-tab" data-tab="normal" aria-pressed="${isProTab ? "false" : "true"}">常规</button>
+            <button type="button" class="${isProTab ? "is-on" : ""}" data-act="set-cards-tab" data-tab="pro" aria-pressed="${isProTab ? "true" : "false"}">Pro</button>
+        </div>
+    </div>
+    <div class="swh-cardplace" role="group" aria-label="卡片显示设置对象">
+        <span class="swh-cardplace__label">设置对象</span>
+        <div class="swh-seg swh-cardplace__seg">
+            <button type="button" class="${cardsScope === "main" ? "is-on" : ""}" data-act="set-cards-scope" data-scope="main" aria-pressed="${cardsScope === "main" ? "true" : "false"}">主页</button>
+            <button type="button" class="${cardsScope === "dock" ? "is-on" : ""}" data-act="set-cards-scope" data-scope="dock" aria-pressed="${cardsScope === "dock" ? "true" : "false"}">思源侧栏</button>
+        </div>
+        <span class="swh-cardplace__hint">${cardsScope === "dock" ? "仅调整思源右侧栏里的个人主页，主页面不受影响" : "仅调整个人主页页签，思源侧栏不受影响"}</span>
+    </div>
+    ${isProTab ? `<div class="swh-look swh-gstylecfg">
         <div class="swh-look__row">
             <span class="swh-look__label">图库风格</span>
             <div class="swh-seg" role="group" aria-label="光影图库图片展示风格">${GALLERY_STYLES.map((st) => `<button type="button" class="${(GALLERY_STYLE_KEYS.includes(cfg.galleryStyle) ? cfg.galleryStyle : "collage") === st.key ? "is-on" : ""}" data-act="set-gstyle" data-style="${st.key}" title="${esc(st.desc)}">${st.label}</button>`).join("")}</div>
         </div>
-    </div>
-    <div class="swh-toggles">
-        ${orderedCards.map((c) => {
+    </div>` : ""}
+    <div class="swh-toggles${isProTab ? " swh-toggles--pro" : ""}">
+        ${shownCards.map((c) => {
             const locked = PRO_CARD_KEYS.includes(c.key) && !proInfo;
-            const off = (c.key === "gallery" && galleryOff) || (c.key === "project" && projectOff);
+            const off = (c.key === "gallery" && galleryOff) || (c.key === "project" && projectOff) || (c.key === "reader" && readerOff);
             const desc = locked
-                ? `${c.desc}（Pro 联动，需激活 Pro 后可用）`
+                ? `${c.desc}（${c.key === "subscriptions" ? "Pro 功能" : "Pro 联动"}，需激活 Pro 后可用）`
                 : (off ? `${c.desc}（当前未启用或未下载）` : c.desc);
             return toggle(c.key, c.label, desc, !hidden.includes(c.key) && !off && !locked, locked || off, locked);
         }).join("")}
-        <div class="swh-toggles__foot"><span>拖动主页卡片左上角把手，或用这里的小箭头调整顺序</span><button type="button" class="swh-btn swh-btn--mini" data-act="cards-reset">全部显示</button></div>
+        <div class="swh-toggles__foot"><span>${isProTab ? "Pro 卡片需激活 Pro 授权后才能显示（联动卡片需同时启用对应插件）" : (this.viewScope === "dock" ? "拖动卡片把手或用右侧小箭头调整顺序，右键把手可取消展示；仅影响思源侧栏" : "拖动卡片左上角把手，或用这里的小箭头调整顺序；主页与侧栏分别保存")}</span><button type="button" class="swh-btn swh-btn--mini" data-act="cards-reset" data-scope="${cardsTab}">全部显示</button></div>
     </div>
 </section>
 
-<section class="swh-optscard swh-procard">
+${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
     <div class="swh-optscard__head">
         <span class="swh-optscard__ico">${ICON.heartFill}</span>
-        <div class="swh-optscard__titles"><div class="swh-optscard__title">Pro 授权</div><div class="swh-optscard__sub">「光影图库」「项目节点」联动卡片需要激活码；激活后开关和卡片才会解锁，离线校验、不联网</div></div>
+        <div class="swh-optscard__titles"><div class="swh-optscard__title">Pro 授权</div><div class="swh-optscard__sub">「订阅管理」「书房」「光影图库」「项目节点」卡片需要激活码；激活后开关与对应页面才会解锁，离线校验、不联网</div></div>
     </div>
     <div class="swh-procard__row">
         <div class="swh-procard__line">
@@ -3375,9 +6230,9 @@ class Hub {
         </div>
         <button type="button" class="swh-btn swh-btn--mini${proInfo ? "" : " swh-btn--primary"}" data-act="license-open">${proInfo ? "更换激活码" : "输入激活码"}</button>
     </div>
-</section>
+</section>` : ""}
 
-<section class="swh-optscard">
+<section class="swh-optscard" data-setsec="reader">
     <div class="swh-optscard__head">
         <span class="swh-optscard__ico">${ICON.calendar}</span>
         <div class="swh-optscard__titles"><div class="swh-optscard__title">阅读与记录</div><div class="swh-optscard__sub">文档数量、日历与随手记的归宿</div></div>
@@ -3435,7 +6290,7 @@ class Hub {
     </div>
 </section>
 
-<section class="swh-optscard">
+<section class="swh-optscard" data-setsec="data">
     <div class="swh-optscard__head">
         <span class="swh-optscard__ico">${ICON.clock}</span>
         <div class="swh-optscard__titles"><div class="swh-optscard__title">启动与数据</div><div class="swh-optscard__sub">启动行为、使用时长与本地数据</div></div>
@@ -3602,6 +6457,8 @@ class Hub {
         if (p.notes.items.length > 500) p.notes.items.length = 500;
         await p.saveNotes();
         if (pageMode) this.draftNotePage = ""; else this.draftNote = "";
+        this.ui.note = this.ui.note || { filter: "all", q: "" };
+        if (pageMode) { this.ui.note.q = ""; this.ui.note.filter = "all"; }
         const cfg = p.config;
         if (cfg.noteMode === "append" && cfg.noteDoc && cfg.noteDoc.id) {
             try {
@@ -3612,6 +6469,10 @@ class Hub {
             }
         }
         this.render();
+        if (pageMode) {
+            const ta = this.el && this.el.querySelector('[data-draft="note-page"]');
+            if (ta) ta.focus();
+        }
         showMessage("已记录", 1500);
     }
 
@@ -3621,7 +6482,99 @@ class Hub {
         if (i === -1) return;
         p.notes.items.splice(i, 1);
         await p.saveNotes();
-        this.render();
+        if (this.page === "notes") this.refreshNotesPage(); else this.render();
+    }
+
+    async toggleNotePin(id) {
+        const p = this.plugin;
+        const n = p.notes && p.notes.items.find((x) => x.id === id);
+        if (!n) return;
+        n.pinned = !n.pinned;
+        await p.saveNotes();
+        if (this.page === "notes") this.refreshNotesPage(); else this.render();
+        showMessage(n.pinned ? "已置顶" : "已取消置顶", 1300);
+    }
+
+    startNoteEdit(id) {
+        const n = this.plugin.notes && this.plugin.notes.items.find((x) => x.id === id);
+        if (!n) return;
+        this.noteEditId = id;
+        this.noteEditText = n.text;
+        if (this.page === "notes") this.refreshNotesPage(true); else this.render();
+        const inp = this.el && this.el.querySelector("[data-note-edit]");
+        if (inp) {
+            inp.focus();
+            try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) { /* ignore */ }
+        }
+    }
+
+    saveNoteEdit() {
+        const id = this.noteEditId;
+        if (!id) return false;
+        const p = this.plugin;
+        const n = p.notes && p.notes.items.find((x) => x.id === id);
+        if (!n) { this.noteEditId = ""; this.noteEditText = ""; this.refreshNotesPage(); return false; }
+        const tx = String(this.noteEditText != null ? this.noteEditText : "").trim();
+        if (!tx) {
+            showMessage("随记内容不能为空", 1800, "error");
+            const inp = this.el && this.el.querySelector("[data-note-edit]");
+            if (inp) inp.focus();
+            return false;
+        }
+        n.text = tx.slice(0, 2000);
+        this.noteEditId = "";
+        this.noteEditText = "";
+        p.saveNotes();
+        this.refreshNotesPage();
+        showMessage("已更新随记", 1400);
+        return true;
+    }
+
+    cancelNoteEdit() {
+        this.noteEditId = "";
+        this.noteEditText = "";
+        this.refreshNotesPage();
+    }
+
+    async copyNote(id) {
+        const n = this.plugin.notes && this.plugin.notes.items.find((x) => x.id === id);
+        if (!n) return;
+        let ok = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(n.text);
+                ok = true;
+            }
+        } catch (e) { /* fallback below */ }
+        if (!ok) {
+            const ta = document.createElement("textarea");
+            ta.value = n.text;
+            ta.setAttribute("readonly", "");
+            ta.style.position = "fixed";
+            ta.style.left = "-9999px";
+            document.body.appendChild(ta);
+            ta.select();
+            try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+            ta.remove();
+        }
+        showMessage(ok ? "已复制随记" : "复制失败，请手动选择内容", 1600, ok ? "" : "error");
+    }
+
+    async noteToTodo(id) {
+        const p = this.plugin;
+        const n = p.notes && p.notes.items.find((x) => x.id === id);
+        if (!n) return;
+        const text = String(n.text || "").replace(/\s+/g, " ").trim().slice(0, 200);
+        if (!text) return;
+        if (!p.todos) p.todos = normalizeTodos(null);
+        const today = fmtDateKey(new Date());
+        if (p.todos.items.some((t) => !t.done && t.date === today && t.text === text)) {
+            showMessage("今日待办里已有这条", 1800);
+            return;
+        }
+        p.todos.items.unshift({ id: uid("t"), text, done: false, date: today, ts: Date.now() });
+        await p.saveTodos();
+        showMessage("已加到今日待办", 1500);
     }
 
     /* ---------------- 日历操作 ---------------- */
@@ -3694,12 +6647,12 @@ class Hub {
         const pending = PRO_CARD_KEYS.includes(pendingCard) ? pendingCard : "";
         const meta = pending ? CARDS.find((c) => c.key === pending) : null;
         const lead = pending && meta
-            ? `输入激活码解锁「${meta.label}」联动卡片；激活后开关会同时打开。`
-            : "输入激活码解锁「光影图库」与「项目节点」联动卡片。";
+            ? `输入激活码解锁「${meta.label}」${pending === "subscriptions" ? "Pro 卡片" : "联动卡片"}；激活后开关会同时打开。`
+            : "输入激活码解锁「订阅管理」「书房」「光影图库」「项目节点」Pro 卡片。";
         const status = active ? `<div class="swh-license__cur">当前授权：${esc(pro.payload.n)} · ${esc(fmtLicenseExpiry(pro.payload))}</div>` : "";
         const root = this.openModal(`
 <div class="swh-modal__head">
-    <div class="swh-modal__titles"><div class="swh-modal__title">${active ? "更换激活码" : "激活 Pro"}</div><div class="swh-modal__sub">Pro 仅联动其他插件 · 离线校验，不联网</div></div>
+    <div class="swh-modal__titles"><div class="swh-modal__title">${active ? "更换激活码" : "激活 Pro"}</div><div class="swh-modal__sub">Pro 高级与联动卡片 · 离线校验，不联网</div></div>
     <div class="swh-license__contact" title="Pro 功能 5 元，需要可联系 VX：tiyu454"><span class="swh-license__contact-t">Pro 功能 5 元，需要可联系</span><span class="swh-license__contact-v">VX：tiyu454</span></div>
     <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
 </div>
@@ -3755,8 +6708,9 @@ class Hub {
         p.config.proKey = raw;
         p._pro = Object.assign({}, res, { raw });
         if (pending && PRO_CARD_KEYS.includes(pending)) {
-            const hidden = (p.config.hiddenCards || []).slice();
-            if (hidden.includes(pending)) p.config.hiddenCards = hidden.filter((k) => k !== pending);
+            const clean = (arr) => (Array.isArray(arr) ? arr.filter((k) => k !== pending) : []);
+            p.config.hiddenCards = clean(p.config.hiddenCards);
+            p.config.dockHiddenCards = clean(p.config.dockHiddenCards);
         }
         await p.saveConfigNow();
         this._licensePending = "";
@@ -3764,11 +6718,14 @@ class Hub {
         this.render();
         let pendingMsg = "";
         if (pending) {
-            const pkg = pending === "gallery" ? "swc-gallery" : "swc-project-hub";
-            const pname = pending === "gallery" ? "光影图库" : "项目管家";
-            const on = await this.pluginEnabled(pkg);
+            const pm = {
+                gallery: { pkg: "swc-gallery", pname: "光影图库", card: "光影图库" },
+                project: { pkg: "swc-project-hub", pname: "项目管家", card: "项目节点" },
+                reader: { pkg: "swc-reader", pname: "书房", card: "书房" }
+            }[pending];
+            const on = pm ? await this.pluginEnabled(pm.pkg) : false;
             if (this.detached) return;
-            pendingMsg = on ? `已激活 Pro，已开启「${pending === "gallery" ? "光影图库" : "项目节点"}」卡片` : `已激活 Pro；${pname}插件未启用，启用后可打开卡片`;
+            pendingMsg = on ? `已激活 Pro，已开启「${pm.card}」卡片` : `已激活 Pro；${pm ? pm.pname : "对应"}插件未启用，启用后可打开卡片`;
         }
         showMessage(pendingMsg || "已激活 Pro，联动卡片已解锁", pendingMsg && pendingMsg.includes("未启用") ? 2800 : 2400);
         this.load();
@@ -3789,7 +6746,7 @@ class Hub {
         this.closeModal();
         this._modalKey = key || "";
         const root = document.createElement("div");
-        root.className = "swh-modal";
+        root.className = "swh-modal" + (boxClass && boxClass.indexOf("--look") >= 0 ? " swh-modal--look" : "");
         root.innerHTML = `<div class="swh-modal__box ${boxClass || ""}" role="dialog" aria-modal="true">${inner}</div>`;
         document.body.appendChild(root);
         this.modalEl = root;
@@ -3798,6 +6755,8 @@ class Hub {
         });
         root.addEventListener("click", (e) => {
             if (this.detached) return;
+            const dd = e.target.closest && e.target.closest(".swh-dd");
+            if (dd && root.contains(dd)) { this.toggleDD(dd); return; }
             const t = e.target.closest && e.target.closest("[data-act]");
             if (!t || !root.contains(t)) return;
             this.handleAction(t, e);
@@ -3819,6 +6778,12 @@ class Hub {
                     if (this.ui.pick.pending || this.ui.pick.loading) { e.preventDefault(); return; }
                     const first = this.ui.pick.items[0];
                     if (first) { e.preventDefault(); this.pickRowClick(first.id); }
+                } else if (this._modalKey === "bmgroups" && t.dataset && t.dataset.bmgNew !== undefined) {
+                    const add = root.querySelector('[data-act="bmg-add"]');
+                    if (add && !add.disabled) { e.preventDefault(); add.click(); }
+                } else if (this._modalKey === "bmgroups" && t.dataset && t.dataset.bmgName !== undefined) {
+                    const save = root.querySelector('[data-act="bmg-rename-save"]');
+                    if (save) { e.preventDefault(); save.click(); }
                 } else {
                     const primary = root.querySelector('[data-act="modal-primary"]');
                     if (primary) { e.preventDefault(); primary.click(); }
@@ -3829,6 +6794,7 @@ class Hub {
     }
 
     closeModal() {
+        if (this.ddEl) this.closeDD();
         if (this.modalEl) {
             this.modalEl.remove();
             this.modalEl = null;
@@ -3899,6 +6865,146 @@ class Hub {
         p.saveTodos();
         this.render();
         showMessage("已移到明天", 1400);
+    }
+
+    todayTodo(id) {
+        const p = this.plugin;
+        const t = p.todos.items.find((x) => x.id === id);
+        if (!t) return;
+        t.date = fmtDateKey(new Date());
+        p.saveTodos();
+        this.render();
+        showMessage("已移到今天", 1400);
+    }
+
+    toggleTodoImportant(id) {
+        const p = this.plugin;
+        const t = p.todos && p.todos.items.find((x) => x.id === id);
+        if (!t) return;
+        t.important = !t.important;
+        p.saveTodos();
+        this.render();
+        showMessage(t.important ? "已标为重要" : "已取消重要", 1300);
+    }
+
+    startTodoEdit(id) {
+        const t = this.plugin.todos && this.plugin.todos.items.find((x) => x.id === id);
+        if (!t) return;
+        this.todoEditId = id;
+        this.todoEditText = t.text;
+        this.render();
+        const inp = this.el && this.el.querySelector("[data-todo-edit]");
+        if (inp) {
+            inp.focus();
+            try { inp.select(); } catch (e) { /* ignore */ }
+        }
+    }
+
+    saveTodoEdit() {
+        const id = this.todoEditId;
+        if (!id) return false;
+        const p = this.plugin;
+        const t = p.todos && p.todos.items.find((x) => x.id === id);
+        if (!t) { this.todoEditId = ""; this.todoEditText = ""; return false; }
+        const tx = String(this.todoEditText != null ? this.todoEditText : "").trim();
+        if (!tx) {
+            showMessage("待办内容不能为空", 1800, "error");
+            const inp = this.el && this.el.querySelector("[data-todo-edit]");
+            if (inp) inp.focus();
+            return false;
+        }
+        t.text = tx.slice(0, 300);
+        this.todoEditId = "";
+        this.todoEditText = "";
+        p.saveTodos();
+        this.render();
+        showMessage("已更新待办", 1400);
+        return true;
+    }
+
+    cancelTodoEdit() {
+        this.todoEditId = "";
+        this.todoEditText = "";
+        this.render();
+    }
+
+    openTodoDateModal(id) {
+        const t = this.plugin.todos && this.plugin.todos.items.find((x) => x.id === id);
+        if (!t) return;
+        const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return fmtDateKey(d); };
+        const quick = [["今天", day(0)], ["明天", day(1)], ["后天", day(2)], ["一周后", day(7)]];
+        const cur = /^\d{4}-\d{2}-\d{2}$/.test(String(t.date || "")) ? t.date : day(0);
+        const quickHTML = quick.map(([lab, dk]) => `<button type="button" class="${dk === cur ? "is-on" : ""}" data-act="todo-date-quick" data-id="${esc(id)}" data-d="${dk}">${lab}</button>`).join("");
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles"><div class="swh-modal__title">安排日期</div><div class="swh-modal__sub">${esc(t.text)}</div></div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭">${ICON.close}</button>
+</div>
+<div class="swh-tododatemodal">
+    <div class="swh-tododates swh-tododatequick" role="group" aria-label="快捷日期">${quickHTML}</div>
+    <label class="swh-tododatefield"><span>指定日期</span><input type="date" data-todo-date-input value="${esc(cur)}"></label>
+</div>
+<div class="swh-modal__foot swh-modal__foot--end">
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+    <button type="button" class="swh-btn swh-btn--primary" data-act="modal-primary">保存</button>
+</div>`, "swh-modal__box--sm", "tododate");
+        this._todoDateId = id;
+    }
+
+    setTodoDate(id, dateKey) {
+        const p = this.plugin;
+        const t = p.todos && p.todos.items.find((x) => x.id === id);
+        if (!t) return false;
+        const dk = String(dateKey || "");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) { showMessage("请选择有效日期", 1800, "error"); return false; }
+        t.date = dk;
+        p.saveTodos();
+        this.render();
+        showMessage(`已安排到 ${dk.slice(5)}`, 1500);
+        return true;
+    }
+
+    addTodoPage() {
+        const p = this.plugin;
+        const tx = String(this.draftTodoPage || "").trim();
+        if (!tx) { showMessage("先写下要做的事", 1800, "error"); return false; }
+        if (!p.todos) p.todos = normalizeTodos(null);
+        const ui = this.ui.todo || (this.ui.todo = { filter: "today", date: "today" });
+        let dateKey = fmtDateKey(new Date());
+        if (ui.date === "tomorrow") {
+            const d = new Date();
+            d.setDate(d.getDate() + 1);
+            dateKey = fmtDateKey(d);
+        }
+        p.todos.items.unshift({ id: uid("t"), text: tx.slice(0, 200), done: false, date: dateKey, ts: Date.now() });
+        this.draftTodoPage = "";
+        ui.q = "";
+        ui.imp = false;
+        ui.filter = ui.date === "tomorrow" ? "tomorrow" : "today";
+        p.saveTodos();
+        this.render();
+        const inp = this.el && this.el.querySelector('[data-draft="todo-page"]');
+        if (inp) inp.focus();
+        return true;
+    }
+
+    clearDoneTodos() {
+        const p = this.plugin;
+        const items = (p.todos && p.todos.items) || [];
+        const n = items.filter((t) => t.done).length;
+        if (!n) return;
+        this.confirmModal({
+            title: "清除已完成待办",
+            desc: `将删除全部 ${n} 条已完成的待办，删除后无法恢复。`,
+            okLabel: "清除",
+            danger: true,
+            onOk: () => {
+                p.todos.items = p.todos.items.filter((t) => !t.done);
+                p.saveTodos();
+                if (this.page === "todos") this.render();
+                showMessage("已清除已完成待办", 1500);
+            }
+        });
     }
 
     /* ---------------- 快速捕获 ---------------- */
@@ -3973,7 +7079,7 @@ class Hub {
         const rows = [
             [`${mod}K`, "聚焦搜索框"],
             [`${mod}⇧N`, "快速捕获：记随记或加待办"],
-            [`${mod}1 / 2 / 3 / 4`, "切换页面：总览 / 常用文档 / 随手记 / 设置"],
+            [`${mod}1 – ${mod}${this.navItems().length}`, `按顶栏顺序切换页面：${this.navItems().map((it) => it.label).join(" / ")}`],
             [`${mod}Enter`, "在随记输入框里保存随记"],
             ["Esc", "关闭弹窗 / 下拉 / 右键菜单"],
             ["右键文档", "打开、固定/取消固定、复制文档链接、复制块引用"],
@@ -4101,16 +7207,19 @@ class Hub {
     openCardCtx(x, y, key) {
         this.closeCtx();
         const cfg = this.plugin.config;
+        const isDock = this.viewScope === "dock";
         const wide = (cfg.wideCards || []).includes(key);
         const el = document.createElement("div");
         const gcur = GALLERY_STYLE_KEYS.includes(cfg.galleryStyle) ? cfg.galleryStyle : "collage";
-        const styleRows = key === "gallery" ? `
+        const styleRows = key === "gallery" && !isDock ? `
 <i class="swh-ctx__sep"></i>
 <div class="swh-ctx__label">图片展示风格</div>
 ${GALLERY_STYLES.map((st) => `<button type="button" class="swh-ctx__row${gcur === st.key ? " is-on" : ""}" role="menuitemradio" aria-checked="${gcur === st.key ? "true" : "false"}" data-cact="gstyle" data-style="${st.key}" title="${esc(st.desc)}">${ICON.layout}<span>${st.label}</span><i class="swh-ctx__chk">${gcur === st.key ? ICON.check : ""}</i></button>`).join("")}` : "";
         el.className = "swh-ctx swh-ctx--card";
         el.setAttribute("role", "menu");
-        el.innerHTML = `
+        el.innerHTML = isDock
+            ? `<button type="button" class="swh-ctx__row" role="menuitem" data-cact="hide">${ICON.close}<span>取消展示</span></button>`
+            : `
 <button type="button" class="swh-ctx__row${wide ? " is-on" : ""}" role="menuitemcheckbox" aria-checked="${wide ? "true" : "false"}" data-cact="wide">${ICON.chart}<span>整行显示</span><i class="swh-ctx__chk">${wide ? ICON.check : ""}</i></button>
 ${styleRows}
 <i class="swh-ctx__sep"></i>
@@ -4171,13 +7280,11 @@ ${styleRows}
     }
 
     hideCard(key) {
-        const cfg = this.plugin.config;
-        const hidden = (cfg.hiddenCards || (cfg.hiddenCards = [])).slice();
-        if (!hidden.includes(key)) hidden.push(key);
-        cfg.hiddenCards = hidden;
+        const cardState = this.getCardState();
+        cardState.addHidden(key);
         this.plugin.saveConfigNow();
         const meta = CARDS.find((c) => c.key === key);
-        showMessage(`已取消展示「${meta ? meta.label : key}」，可在 设置 → 卡片 重新开启`, 2600);
+        showMessage(`已取消展示「${meta ? meta.label : key}」，可在 设置 → 卡片${this.viewScope === "dock" ? " → 思源侧栏" : ""} 重新开启`, 2600);
         this.render();
     }
 
@@ -4277,16 +7384,17 @@ ${styleRows}
         const cfg = this.plugin.config;
         this.openModal(`
 <div class="swh-modal__head">
-    <div class="swh-modal__titles"><div class="swh-modal__title">外观</div><div class="swh-modal__sub">模式与皮肤；选「跟随思源」时自动取思源自己的明暗主题（目前仅适配写味主题）</div></div>
+    <span class="swh-modal__ico">${ICON.palette}</span>
+    <div class="swh-modal__titles"><div class="swh-modal__title">外观</div><div class="swh-modal__sub">夜间模式与主题色，改动立即生效；更多外观选项在「设置」里</div></div>
     <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭">${ICON.close}</button>
 </div>
 <div class="swh-look swh-look--modal">
     <div class="swh-look__row">
-        <span class="swh-look__label">模式</span>
+        <span class="swh-look__label">显示模式</span>
         <div class="swh-seg" data-look="mode">${THEME_MODES.map((m) => `<button type="button" class="${cfg.themeMode === m.key ? "is-on" : ""}" data-act="set-mode" data-mode="${m.key}">${m.label}</button>`).join("")}</div>
     </div>
     <div class="swh-look__row">
-        <span class="swh-look__label">皮肤</span>
+        <span class="swh-look__label">主题色</span>
         <div class="swh-skins" data-look="skins">${skinsHTML(cfg)}</div>
     </div>
 </div>`, "swh-modal__box--look", "appearance");
@@ -4411,6 +7519,233 @@ ${styleRows}
 
     /* ---------------- 分组弹窗 ---------------- */
 
+    openBookmarkModal(id) {
+        const editing = !!id;
+        const bm = this.plugin.bookmarks || {};
+        const items = bm.items || [];
+        const groups = bm.groups || [];
+        const b = editing ? items.find((x) => x.id === id) : null;
+        if (editing && !b) return;
+        const curFilter = (this.ui.bm && this.ui.bm.group) || "all";
+        const presetGroup = curFilter !== "all" && curFilter !== "pinned" && curFilter !== "ungrouped" && groups.some((g) => g.id === curFilter) ? curFilter : "";
+        const draft = b || { id: uid("b"), title: "", url: "", icon: "", group: presetGroup, pinned: false };
+        const gid = groups.some((g) => g.id === draft.group) ? draft.group : "";
+        const gLabel = gid ? ((groups.find((g) => g.id === gid) || {}).name || "未分类") : "未分类";
+        this._bmDraft = { id: draft.id, editing, pinned: !!draft.pinned };
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles"><div class="swh-modal__title">${editing ? "编辑网页书签" : "添加网页书签"}</div><div class="swh-modal__sub">${editing ? "修改后立即生效，点击书签会在思源页签内打开" : "填上网站名称和地址，点击会在思源页签内打开"}</div></div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-bmform">
+    <label class="swh-bmform__f"><span>网站名称</span><input class="swh-input" type="text" data-bm-title value="${esc(draft.title)}" placeholder="如 知乎 / 百度 / 常用后台" maxlength="40"></label>
+    <label class="swh-bmform__f"><span>网页地址</span><input class="swh-input" type="text" data-bm-url value="${esc(draft.url)}" placeholder="https://example.com" maxlength="1000" spellcheck="false" autocomplete="off"></label>
+    <label class="swh-bmform__f"><span>图标地址 <em>可选</em></span><input class="swh-input" type="text" data-bm-icon value="${esc(draft.icon || "")}" placeholder="留空自动用网站图标，失败显示首字母" maxlength="1000" spellcheck="false" autocomplete="off"></label>
+    <div class="swh-bmform__row">
+        <div class="swh-bmform__f"><span>分组</span>${this.ddHTML("bmGroup", gLabel, gid)}</div>
+        <div class="swh-bmform__f"><span>置顶</span><button type="button" class="swh-bmpin${draft.pinned ? " is-on" : ""}" data-act="bm-pin-toggle" aria-pressed="${draft.pinned ? "true" : "false"}">${ICON.pin}<span>${draft.pinned ? "已置顶" : "普通"}</span></button></div>
+    </div>
+</div>
+<div class="swh-modal__foot">
+    ${editing ? `<button type="button" class="swh-bmform__del" data-act="bm-del" data-id="${esc(draft.id)}">${ICON.trash}<span>删除书签</span></button>` : "<span></span>"}
+    <div class="swh-bmform__ops">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="modal-primary">${editing ? "保存" : "添加"}</button>
+    </div>
+</div>`, "swh-modal__box--sm swh-modal__box--bm", "bookmark");
+        setTimeout(() => {
+            const inp = this.modalEl && this.modalEl.querySelector(editing ? "[data-bm-title]" : "[data-bm-url]");
+            if (inp) { inp.focus(); if (inp.select) inp.select(); }
+        }, 30);
+    }
+
+    saveBookmarkModal() {
+        if (!this.modalEl || this._modalKey !== "bookmark") return;
+        const draft = this._bmDraft || {};
+        const titleInp = this.modalEl.querySelector("[data-bm-title]");
+        const urlInp = this.modalEl.querySelector("[data-bm-url]");
+        const iconInp = this.modalEl.querySelector("[data-bm-icon]");
+        const url = normalizeBookmarkUrl(urlInp ? urlInp.value : "");
+        if (!url) {
+            showMessage("请输入有效的网页地址，如 https://example.com", 2600, "error");
+            if (urlInp) urlInp.focus();
+            return;
+        }
+        const groupEl = this.modalEl.querySelector('.swh-dd[data-dd="bmGroup"]');
+        const groupRaw = groupEl ? (groupEl.dataset.value || "") : "";
+        const iconRaw = String(iconInp ? iconInp.value : "").trim();
+        const icon = normalizeBookmarkIcon(iconRaw);
+        if (iconRaw && !icon) {
+            showMessage("图标地址无效，请填写 http:// 或 https:// 开头的图片地址", 2800, "error");
+            if (iconInp) iconInp.focus();
+            return;
+        }
+        const host = bookmarkHost(url);
+        const title = String(titleInp ? titleInp.value : "").trim().slice(0, 40) || host || "网页";
+        const p = this.plugin;
+        if (!p.bookmarks) p.bookmarks = normalizeBookmarks(null);
+        const items = p.bookmarks.items;
+        const groups = p.bookmarks.groups || [];
+        const group = groups.some((g) => g.id === groupRaw) ? groupRaw : "";
+        const pinned = !!(this._bmDraft && this._bmDraft.pinned);
+        const dup = items.find((x) => x.url === url && x.id !== draft.id);
+        if (dup) {
+            showMessage("这个网址已经在书签里了", 2400, "error");
+            if (urlInp) urlInp.focus();
+            return;
+        }
+        if (draft.editing) {
+            const b = items.find((x) => x.id === draft.id);
+            if (!b) { this.closeModal(); return; }
+            b.title = title; b.url = url; b.icon = icon; b.group = group; b.pinned = pinned;
+        } else {
+            if (items.length >= 60) { showMessage("最多保存 60 个网页书签", 2400, "error"); return; }
+            items.push({ id: draft.id || uid("b"), title, url, icon, ts: Date.now(), group, pinned, visits: 0, lastVisit: 0 });
+        }
+        p.saveBookmarks();
+        const saved = items.find((x) => x.url === url) || { id: draft.id || "", title, url, icon };
+        try {
+            p._bmIconStates = p._bmIconStates || new Map();
+            p._bmIconStates.delete(bookmarkIconUrl(saved));
+        } catch (e) { /* ignore */ }
+        p.bookmarkIconReady(saved).then((ok) => { if (ok) p.applyBookmarkIconSymbol(saved); });
+        this.closeModal();
+        this.render();
+        showMessage(draft.editing ? "书签已更新" : "已添加网页书签", 1600);
+    }
+
+    deleteBookmark(id) {
+        const p = this.plugin;
+        if (!p.bookmarks || !Array.isArray(p.bookmarks.items)) return;
+        const i = p.bookmarks.items.findIndex((x) => x.id === id);
+        if (i === -1) return;
+        p.bookmarks.items.splice(i, 1);
+        p.saveBookmarks();
+        this.closeModal();
+        this.render();
+        showMessage("已删除书签", 1600);
+    }
+
+    toggleBookmarkPin(id) {
+        const p = this.plugin;
+        const b = ((p.bookmarks && p.bookmarks.items) || []).find((x) => x.id === id);
+        if (!b) return;
+        b.pinned = !b.pinned;
+        p.saveBookmarks();
+        if (this.page === "bookmarks") this.refreshBookmarksPage();
+        else this.render();
+        showMessage(b.pinned ? "已置顶书签" : "已取消置顶", 1400);
+    }
+
+    touchBookmark(b) {
+        if (!b) return;
+        b.visits = Math.max(0, Math.min(999999, (Number(b.visits) || 0) + 1));
+        b.lastVisit = Date.now();
+        this.plugin.saveBookmarks();
+    }
+
+    openBmGroupsModal(editId) {
+        const p = this.plugin;
+        if (!p.bookmarks) p.bookmarks = normalizeBookmarks(null);
+        const groups = p.bookmarks.groups || [];
+        const items = p.bookmarks.items || [];
+        const editing = editId || "";
+        const rows = groups.map((g) => {
+            const n = items.filter((b) => b.group === g.id).length;
+            if (editing === g.id) {
+                return `<div class="swh-bmgrow is-editing" data-bmg-id="${esc(g.id)}">
+    <input class="swh-input" type="text" data-bmg-name value="${esc(g.name)}" maxlength="12" placeholder="分组名称">
+    <div class="swh-bmgrow__ops">
+        <button type="button" class="swh-btn swh-btn--primary swh-btn--sm" data-act="bmg-rename-save" data-group="${esc(g.id)}">保存</button>
+        <button type="button" class="swh-btn swh-btn--ghost swh-btn--sm" data-act="bmg-rename-cancel">取消</button>
+    </div>
+</div>`;
+            }
+            return `<div class="swh-bmgrow" data-bmg-id="${esc(g.id)}">
+    <span class="swh-bmgrow__ico">${ICON.folderOpen}</span>
+    <span class="swh-bmgrow__name">${esc(g.name)}</span>
+    <span class="swh-bmgrow__meta">${n} 个书签</span>
+    <div class="swh-bmgrow__ops">
+        <button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="bmg-rename" data-group="${esc(g.id)}" title="重命名分组" aria-label="重命名分组">${ICON.edit}</button>
+        <button type="button" class="swh-ibtn swh-ibtn--ghost" data-act="bmg-del" data-group="${esc(g.id)}" title="删除分组" aria-label="删除分组">${ICON.trash}</button>
+    </div>
+</div>`;
+        }).join("");
+        const unN = items.filter((b) => !b.group).length;
+        const full = groups.length >= 12;
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles"><div class="swh-modal__title">书签分组</div><div class="swh-modal__sub">最多 12 个分组 · 删除分组后，里面的书签会移到「未分类」</div></div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-bmglist">
+    <div class="swh-bmgrow is-fixed">
+        <span class="swh-bmgrow__ico">${ICON.folder}</span>
+        <span class="swh-bmgrow__name">未分类</span>
+        <span class="swh-bmgrow__meta">${unN} 个书签</span>
+        <span class="swh-bmgrow__tag">默认</span>
+    </div>
+    ${rows}
+</div>
+<div class="swh-bmform__f swh-bmgnew">
+    <span>新建分组</span>
+    <div class="swh-bmgnew__row">
+        <input class="swh-input" type="text" data-bmg-new maxlength="12" placeholder="${full ? "分组已达上限（12 个）" : "如 工作 / 工具 / 学习…"}" ${full ? "disabled" : ""} autocomplete="off">
+        <button type="button" class="swh-btn swh-btn--primary" data-act="bmg-add" ${full ? "disabled" : ""}>${ICON.plus}<span>添加分组</span></button>
+    </div>
+</div>
+<div class="swh-modal__foot swh-modal__foot--end">
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">完成</button>
+</div>`, "swh-modal__box--sm swh-modal__box--bm", "bmgroups");
+        if (!full) setTimeout(() => { const inp = this.modalEl && this.modalEl.querySelector("[data-bmg-new]"); if (inp) inp.focus(); }, 30);
+    }
+
+    addBmGroup() {
+        const p = this.plugin;
+        const inp = this.modalEl && this.modalEl.querySelector("[data-bmg-new]");
+        const name = String(inp ? inp.value : "").trim().slice(0, 12);
+        if (!name) { showMessage("请输入分组名称", 1800, "error"); if (inp) inp.focus(); return; }
+        const groups = p.bookmarks.groups || [];
+        if (groups.length >= 12) { showMessage("最多 12 个分组", 1800, "error"); return; }
+        if (groups.some((g) => g.name.toLowerCase() === name.toLowerCase())) { showMessage("已有同名分组", 1800, "error"); if (inp) inp.focus(); return; }
+        groups.push({ id: uid("bg"), name });
+        p.saveBookmarks();
+        this.openBmGroupsModal();
+        if (this.page === "bookmarks") this.refreshBookmarksPage();
+        showMessage(`已新建分组「${name}」`, 1500);
+    }
+
+    renameBmGroup(id) {
+        const p = this.plugin;
+        const inp = this.modalEl && this.modalEl.querySelector("[data-bmg-name]");
+        const name = String(inp ? inp.value : "").trim().slice(0, 12);
+        if (!name) { showMessage("分组名称不能为空", 1800, "error"); if (inp) inp.focus(); return; }
+        const groups = p.bookmarks.groups || [];
+        const g = groups.find((x) => x.id === id);
+        if (!g) { this.openBmGroupsModal(); return; }
+        if (groups.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) { showMessage("已有同名分组", 1800, "error"); if (inp) inp.focus(); return; }
+        g.name = name;
+        p.saveBookmarks();
+        this.openBmGroupsModal();
+        if (this.page === "bookmarks") this.refreshBookmarksPage();
+        showMessage("分组已重命名", 1500);
+    }
+
+    deleteBmGroup(id) {
+        const p = this.plugin;
+        const groups = p.bookmarks.groups || [];
+        const i = groups.findIndex((g) => g.id === id);
+        if (i === -1) return;
+        const gName = groups[i].name;
+        groups.splice(i, 1);
+        (p.bookmarks.items || []).forEach((b) => { if (b.group === id) b.group = ""; });
+        if (this.ui.bm && this.ui.bm.group === id) this.ui.bm.group = "all";
+        p.saveBookmarks();
+        this.openBmGroupsModal();
+        if (this.page === "bookmarks") this.refreshBookmarksPage();
+        showMessage(`已删除分组「${gName}」，书签移到未分类`, 1800);
+    }
+
     openGroupModal(group) {
         const editing = !!group;
         const g = group || { id: uid("g"), name: "" };
@@ -4522,7 +7857,9 @@ ${styleRows}
             const zone = e.target.closest && e.target.closest(".swh-cards, .swh-railcard");
             if (!zone) return;
             const isRail = RAIL_KEYS.includes(drag.id);
-            if (isRail !== zone.classList.contains("swh-railcard")) return;
+            if (this.viewScope === "dock") {
+                if (!zone.classList.contains("swh-cards")) return;
+            } else if (isRail !== zone.classList.contains("swh-railcard")) return;
             e.preventDefault();
             try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
             this.clearDropMarks(this.el);
@@ -4552,6 +7889,17 @@ ${styleRows}
             }
             return;
         }
+        if (drag.kind === "nav") {
+            const row = e.target.closest && e.target.closest('.swh-navrow[data-drag="nav"]');
+            if (!row || row.dataset.id === drag.id) return;
+            e.preventDefault();
+            try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
+            this.clearDropMarks(this.el);
+            const r = row.getBoundingClientRect();
+            const after = e.clientY > r.top + r.height / 2;
+            row.classList.add(after ? "is-drop-after" : "is-drop-before");
+            return;
+        }
         if (drag.kind === "group") {
             const sec = e.target.closest && e.target.closest(".swh-qmgroup");
             if (!sec) return;
@@ -4572,11 +7920,12 @@ ${styleRows}
         const q = this.plugin.quick;
         const cfg = this.plugin.config;
         if (drag.kind === "card") {
+            const cardState = this.getCardState();
             const isRail = RAIL_KEYS.includes(drag.id);
-            const zone = e.target.closest && e.target.closest(isRail ? ".swh-railcard" : ".swh-cards");
+            const zone = e.target.closest && e.target.closest(this.viewScope === "dock" ? ".swh-cards" : (isRail ? ".swh-railcard" : ".swh-cards"));
             if (!zone) { this.clearDrag(); return; }
             e.preventDefault();
-            const keys = (isRail ? cfg.railOrder : cfg.cardOrder).slice();
+            const keys = (isRail ? cardState.railOrder : cardState.cardOrder).slice();
             const sel = isRail ? ".swh-rcard" : ".swh-card";
             const over = e.target.closest && e.target.closest(sel);
             const overKey = over && zone.contains(over) && over.dataset.card !== drag.id ? over.dataset.card : "";
@@ -4592,7 +7941,7 @@ ${styleRows}
                 if (ti !== -1) pos = after ? ti + 1 : ti;
             }
             keys.splice(pos, 0, drag.id);
-            if (isRail) cfg.railOrder = keys; else cfg.cardOrder = keys;
+            cardState.setOrder(isRail, keys);
             this.plugin.saveConfigNow();
             this.clearDrag(true);
             return;
@@ -4622,6 +7971,24 @@ ${styleRows}
             this.plugin.saveQuick();
             this.clearDrag(true);
             this.render();
+            return;
+        }
+        if (drag.kind === "nav") {
+            const row = e.target.closest && e.target.closest('.swh-navrow[data-drag="nav"]');
+            if (!row || row.dataset.id === drag.id) { this.clearDrag(); return; }
+            e.preventDefault();
+            const keys = normalizeOrder(cfg.navOrder, NAV_MID_KEYS).slice();
+            const from = keys.indexOf(drag.id);
+            const toId = row.dataset.id;
+            if (from === -1 || !keys.includes(toId)) { this.clearDrag(); return; }
+            keys.splice(from, 1);
+            const ti = keys.indexOf(toId);
+            const r = row.getBoundingClientRect();
+            const after = e.clientY > r.top + r.height / 2;
+            keys.splice(ti + (after ? 1 : 0), 0, drag.id);
+            cfg.navOrder = keys;
+            this.plugin.saveConfigNow();
+            this.clearDrag(true);
             return;
         }
         if (drag.kind === "group") {
@@ -4672,15 +8039,15 @@ ${styleRows}
         return nb ? nb.name : "（所选笔记本已不可用，将自动选择）";
     }
 
-    ddHTML(field, label) {
+    ddHTML(field, label, valOverride) {
         const cfg = this.plugin.config;
-        let val = "";
+        let val = valOverride != null ? String(valOverride) : "";
         if (field === "diaryNotebook") val = cfg.diaryNotebook || "";
         else if (field === "galleryAlbum") {
             const g = this.data.gallery || galleryEmpty();
             val = cfg.galleryAlbum && (g.albumNames || []).includes(cfg.galleryAlbum) ? cfg.galleryAlbum : "";
         }
-        const mini = field === "galleryAlbum";
+        const mini = field === "galleryAlbum" || field === "bmSort";
         return `<div class="swh-dd${mini ? " swh-dd--mini" : ""}" tabindex="0" role="combobox" aria-haspopup="listbox" aria-expanded="false"${mini ? ' title="选择要显示的相册" aria-label="选择相册"' : ""} data-dd="${esc(field)}" data-value="${esc(val)}"><span class="swh-dd__val">${esc(label)}</span><span class="swh-dd__arrow">${ICON.chevD}</span></div>`;
     }
 
@@ -4695,6 +8062,13 @@ ${styleRows}
             const list = [{ v: "", label: "全部相册" }];
             (g.albumNames || []).forEach((name) => list.push({ v: name, label: name }));
             return list;
+        }
+        if (field === "bmGroup") {
+            const groups = (this.plugin.bookmarks && this.plugin.bookmarks.groups) || [];
+            return [{ v: "", label: "未分类" }].concat(groups.map((g) => ({ v: g.id, label: g.name })));
+        }
+        if (field === "bmSort") {
+            return [{ v: "custom", label: "默认排序" }, { v: "recent", label: "最近访问" }, { v: "visits", label: "访问最多" }, { v: "name", label: "名称 A–Z" }, { v: "added", label: "最近添加" }];
         }
         return [];
     }
@@ -4747,6 +8121,24 @@ ${styleRows}
 
     pickDD(field, value) {
         const cfg = this.plugin.config;
+        if (field === "bmGroup") {
+            const el = this.ddEl;
+            const v = value || "";
+            const opt = this.ddOptions("bmGroup").find((o) => o.v === v);
+            if (el) {
+                el.dataset.value = v;
+                const lab = el.querySelector(".swh-dd__val");
+                if (lab) lab.textContent = opt ? opt.label : "未分类";
+            }
+            this.closeDD();
+            return;
+        }
+        if (field === "bmSort") {
+            this.ui.bm.sort = value || "custom";
+            this.closeDD();
+            if (this.page === "bookmarks") this.refreshBookmarksPage();
+            return;
+        }
         if (field === "diaryNotebook") cfg.diaryNotebook = value || "";
         else if (field === "galleryAlbum") cfg.galleryAlbum = value || "";
         this.plugin.saveConfigNow();
@@ -4797,9 +8189,20 @@ ${styleRows}
             if (!v) v = "/日记/{yyyy}/{yyyy-MM-dd}";
             if (!v.startsWith("/")) v = "/" + v;
             cfg.diaryPath = v;
+        } else if (key === "weatherCity") {
+            const v = String(t.value || "").trim().slice(0, 24) || WEATHER_DEFAULT_CITY;
+            const changed = v !== cfg.weatherCity;
+            cfg.weatherCity = v;
+            t.value = v;
+            if (changed) this._weatherAfterRender = true;
         } else return;
         this.plugin.saveConfigNow();
-        this.render();
+        if (this._weatherAfterRender) {
+            this._weatherAfterRender = false;
+            this.refreshWeather(true);
+        } else {
+            this.render();
+        }
     }
 
     /* ---------------- 统一动作分发 ---------------- */
@@ -4818,9 +8221,38 @@ ${styleRows}
             case "set-gstyle":
                 if (t.dataset.style) this.setGalleryStyle(t.dataset.style);
                 break;
+            case "set-cards-tab":
+                this._cardsTab = t.dataset.tab === "pro" ? "pro" : "normal";
+                this.render();
+                break;
+            case "set-cards-scope":
+                this._cardsScope = t.dataset.scope === "dock" ? "dock" : "main";
+                this.render();
+                break;
             case "gallery-spot":
                 this.gallerySpotStep(Number(t.dataset.dir) || 0, t.dataset.idx !== undefined ? Number(t.dataset.idx) : NaN);
                 break;
+            case "reader-open":
+                if (t.dataset.id) this.plugin.openReader(t.dataset.id);
+                break;
+            case "reader-idea-open":
+                if (t.dataset.mark) this.plugin.openReaderIdea(t.dataset.mark);
+                else if (t.dataset.id) this.plugin.openReader(t.dataset.id);
+                break;
+            case "reader-go":
+                this.plugin.openReader();
+                break;
+            case "reader-refresh":
+                this.refreshReaderCard();
+                break;
+            case "reader-tab": {
+                const tab = t.dataset.tab === "ideas" ? "ideas" : "books";
+                if (!this.ui.reader) this.ui.reader = { tab: "books" };
+                if (this.ui.reader.tab === tab) break;
+                this.ui.reader.tab = tab;
+                this.render();
+                break;
+            }
             case "gallery-go":
                 this.closeModal();
                 this.plugin.openGallery();
@@ -4837,6 +8269,113 @@ ${styleRows}
             case "refresh":
                 this.load();
                 break;
+            case "weather-refresh":
+                this.refreshWeather(true);
+                break;
+            case "sub-prev": {
+                const st = this.ui.subs || (this.ui.subs = { y: new Date().getFullYear(), m: new Date().getMonth(), sort: "date", filter: "all" });
+                const d = new Date(st.y, st.m - 1, 1);
+                st.y = d.getFullYear(); st.m = d.getMonth();
+                this.rerenderSubsCard();
+                break;
+            }
+            case "sub-next": {
+                const st = this.ui.subs || (this.ui.subs = { y: new Date().getFullYear(), m: new Date().getMonth(), sort: "date", filter: "all" });
+                const d = new Date(st.y, st.m + 1, 1);
+                st.y = d.getFullYear(); st.m = d.getMonth();
+                this.rerenderSubsCard();
+                break;
+            }
+            case "sub-today": {
+                const st = this.ui.subs || (this.ui.subs = { y: new Date().getFullYear(), m: new Date().getMonth(), sort: "date", filter: "all" });
+                const n = new Date();
+                st.y = n.getFullYear(); st.m = n.getMonth();
+                this.rerenderSubsCard();
+                break;
+            }
+            case "sub-sort": {
+                const st = this.ui.subs || (this.ui.subs = { y: new Date().getFullYear(), m: new Date().getMonth(), sort: "date", filter: "all" });
+                const order = this.page === "subscriptions" ? ["date", "amount", "name"] : ["date", "amount", "name", "all"];
+                st.sort = order[(order.indexOf(st.sort) + 1) % order.length];
+                this.rerenderSubsCard();
+                break;
+            }
+            case "sub-filter": {
+                const st = this.ui.subs || (this.ui.subs = { y: new Date().getFullYear(), m: new Date().getMonth(), sort: "date", filter: "all" });
+                st.filter = t.dataset.val || "all";
+                this.rerenderSubsCard();
+                break;
+            }
+            case "sub-open-page":
+                if (this.plugin.cardLocked("subscriptions")) { this.openLicense("subscriptions"); break; }
+                this.page = "subscriptions";
+                this.render();
+                break;
+            case "sub-add":
+                this.openSubModal(null);
+                break;
+            case "sub-edit":
+                if (t.dataset.id) this.openSubModal(t.dataset.id);
+                break;
+            case "sub-toggle-paid":
+                if (t.dataset.id && t.dataset.date) this.toggleSubPaid(t.dataset.id, t.dataset.date);
+                break;
+            case "sub-info":
+                this.openSubInfoModal();
+                break;
+            case "sub-del":
+                if (t.dataset.id) this.deleteSub(t.dataset.id);
+                break;
+            case "sub-preset": {
+                const key = t.dataset.preset;
+                const p = SUB_PRESETS.find((x) => x.key === key);
+                if (!p || !this._subDraft || !this.modalEl) break;
+                this._subDraft.iconKey = p.key;
+                this.modalEl.querySelectorAll(".swh-subform__preset").forEach((el) => el.classList.toggle("is-on", el.dataset.preset === key));
+                const nameInp = this.modalEl.querySelector("[data-sub-name]");
+                if (nameInp && (!nameInp.value.trim() || SUB_PRESETS.some((x) => x.name === nameInp.value.trim()))) nameInp.value = p.name;
+                const amtInp = this.modalEl.querySelector("[data-sub-amount]");
+                if (amtInp && !amtInp.value.trim() && p.defaultAmount) amtInp.value = p.defaultAmount.toFixed(2);
+                break;
+            }
+            case "sub-curr": {
+                const val = t.dataset.val;
+                if (!this._subDraft || !this.modalEl || !SUB_CURRENCIES.some((c) => c.key === val)) break;
+                this._subDraft.currency = val;
+                this.modalEl.querySelectorAll('[data-act="sub-curr"]').forEach((el) => el.classList.toggle("is-on", el.dataset.val === val));
+                break;
+            }
+            case "sub-cycle": {
+                const val = t.dataset.val;
+                if (!this._subDraft || !this.modalEl || !SUB_CYCLES.some((c) => c.key === val)) break;
+                this._subDraft.cycle = val;
+                this.modalEl.querySelectorAll('[data-act="sub-cycle"]').forEach((el) => el.classList.toggle("is-on", el.dataset.val === val));
+                break;
+            }
+            case "sub-modal-paid": {
+                if (!this._subDraft) break;
+                this._subDraft.paid = !this._subDraft.paid;
+                t.classList.toggle("is-on", this._subDraft.paid);
+                t.setAttribute("aria-pressed", this._subDraft.paid ? "true" : "false");
+                t.innerHTML = `<span>${this._subDraft.paid ? "✓ 已支付" : "待支付"}</span>`;
+                break;
+            }
+            case "sub-reset-demo": {
+                this.plugin.subs = defaultSubsData();
+                this.plugin.saveSubs();
+                this.closeModal();
+                this.rerenderSubsCard();
+                showMessage("已恢复 6 条示例订阅", 1800, "info");
+                break;
+            }
+            case "sub-clear-all": {
+                this.plugin.subs = { initialized: true, items: [], paid: {} };
+                this.plugin.saveSubs();
+                this.closeModal();
+                this.rerenderSubsCard();
+                showMessage("已清空全部订阅", 1800, "info");
+                break;
+            }
             case "appearance":
                 this.openAppearance();
                 break;
@@ -4867,6 +8406,61 @@ ${styleRows}
             case "todo-tomorrow":
                 if (t.dataset.id) this.tomorrowTodo(t.dataset.id);
                 break;
+            case "todo-today":
+                if (t.dataset.id) this.todayTodo(t.dataset.id);
+                break;
+            case "todo-important":
+                if (t.dataset.id) this.toggleTodoImportant(t.dataset.id);
+                break;
+            case "todo-edit":
+                if (t.dataset.id) this.startTodoEdit(t.dataset.id);
+                break;
+            case "todo-edit-save":
+                this.saveTodoEdit();
+                break;
+            case "todo-edit-cancel":
+                this.cancelTodoEdit();
+                break;
+            case "todo-date-open":
+                if (t.dataset.id) this.openTodoDateModal(t.dataset.id);
+                break;
+            case "todo-date-quick": {
+                const id = t.dataset.id;
+                const dk = t.dataset.d;
+                this.closeModal();
+                this.setTodoDate(id, dk);
+                break;
+            }
+            case "todo-imp": {
+                const ui = this.todoUI();
+                ui.imp = !ui.imp;
+                this.render();
+                break;
+            }
+            case "todo-page-add":
+                this.addTodoPage();
+                break;
+            case "todo-filter": {
+                const ui = this.todoUI();
+                const f = ["today", "tomorrow", "all", "done"].indexOf(t.dataset.f) !== -1 ? t.dataset.f : "today";
+                ui.filter = f;
+                ui.date = f === "tomorrow" ? "tomorrow" : "today";
+                this.render();
+                break;
+            }
+            case "todo-date": {
+                const ui = this.todoUI();
+                ui.date = t.dataset.date === "tomorrow" ? "tomorrow" : "today";
+                if (ui.date === "tomorrow") ui.filter = "tomorrow";
+                else if (ui.filter === "tomorrow") ui.filter = "today";
+                this.render();
+                const inp = this.el && this.el.querySelector('[data-draft="todo-page"]');
+                if (inp) inp.focus();
+                break;
+            }
+            case "todo-clear-done":
+                this.clearDoneTodos();
+                break;
             case "space-open":
                 if (t.dataset.box) this.openSpaceModal(t.dataset.box);
                 break;
@@ -4888,13 +8482,6 @@ ${styleRows}
             case "focus-mode":
                 this.focusMode(t.dataset.mode);
                 break;
-            case "set-layout":
-                if (t.dataset.layout) {
-                    cfg.layout = t.dataset.layout;
-                    p.saveConfigNow();
-                    this.render();
-                }
-                break;
             case "set-amb":
                 if (t.dataset.amb) {
                     cfg.ambience = t.dataset.amb;
@@ -4909,6 +8496,76 @@ ${styleRows}
                     this.render();
                 }
                 break;
+            case "bm-add":
+                this.openBookmarkModal(null);
+                break;
+            case "bm-open": {
+                if (e && e.preventDefault) e.preventDefault();
+                const bmo = ((p.bookmarks && p.bookmarks.items) || []).find((x) => x.id === t.dataset.id);
+                if (bmo) {
+                    this.touchBookmark(bmo);
+                    if (this.page === "bookmarks") this.refreshBookmarksPage();
+                    p.openBookmarkTab(bmo);
+                }
+                break;
+            }
+            case "bm-ext": {
+                const bme = ((p.bookmarks && p.bookmarks.items) || []).find((x) => x.id === t.dataset.id);
+                if (bme) {
+                    this.touchBookmark(bme);
+                    if (this.page === "bookmarks") this.refreshBookmarksPage();
+                    openExternalUrl(bme.url);
+                }
+                break;
+            }
+            case "bm-edit":
+                if (t.dataset.id) this.openBookmarkModal(t.dataset.id);
+                break;
+            case "bm-del":
+                if (t.dataset.id) this.deleteBookmark(t.dataset.id);
+                break;
+            case "bm-pin":
+                if (t.dataset.id) this.toggleBookmarkPin(t.dataset.id);
+                break;
+            case "bm-pin-toggle": {
+                if (!this._bmDraft) break;
+                this._bmDraft.pinned = !this._bmDraft.pinned;
+                const bBtn = this.modalEl && this.modalEl.querySelector('[data-act="bm-pin-toggle"]');
+                if (bBtn) {
+                    bBtn.classList.toggle("is-on", this._bmDraft.pinned);
+                    bBtn.setAttribute("aria-pressed", this._bmDraft.pinned ? "true" : "false");
+                    const sp = bBtn.querySelector("span");
+                    if (sp) sp.textContent = this._bmDraft.pinned ? "已置顶" : "普通";
+                }
+                break;
+            }
+            case "bm-filter":
+                this.ui.bm.group = t.dataset.group || "all";
+                this.refreshBookmarksPage();
+                break;
+            case "bm-clear-filter":
+                this.ui.bm.q = "";
+                this.ui.bm.group = "all";
+                this.render();
+                break;
+            case "bmg-open":
+                this.openBmGroupsModal();
+                break;
+            case "bmg-add":
+                this.addBmGroup();
+                break;
+            case "bmg-rename":
+                if (t.dataset.group) this.openBmGroupsModal(t.dataset.group);
+                break;
+            case "bmg-rename-save":
+                if (t.dataset.group) this.renameBmGroup(t.dataset.group);
+                break;
+            case "bmg-rename-cancel":
+                this.openBmGroupsModal();
+                break;
+            case "bmg-del":
+                if (t.dataset.group) this.deleteBmGroup(t.dataset.group);
+                break;
             case "modal-close":
                 this.closeModal();
                 break;
@@ -4921,7 +8578,17 @@ ${styleRows}
             }
             case "modal-primary":
                 if (this._modalKey === "group") this.saveGroupModal();
+                else if (this._modalKey === "bookmark") this.saveBookmarkModal();
+                else if (this._modalKey === "subscription") this.saveSubModal();
                 else if (this._modalKey === "license") this.activateLicenseFromModal();
+                else if (this._modalKey === "tododate") {
+                    const inp = this.modalEl && this.modalEl.querySelector("[data-todo-date-input]");
+                    const id = this._todoDateId;
+                    const v = inp ? String(inp.value || "") : "";
+                    if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(v)) { showMessage("请选择有效日期", 1800, "error"); break; }
+                    this.closeModal();
+                    this.setTodoDate(id, v);
+                }
                 break;
             case "license-open":
                 this.openLicense("");
@@ -4974,6 +8641,30 @@ ${styleRows}
             case "note-del":
                 if (t.dataset.id) this.deleteNote(t.dataset.id);
                 break;
+            case "note-pin":
+                if (t.dataset.id) this.toggleNotePin(t.dataset.id);
+                break;
+            case "note-edit":
+                if (t.dataset.id) this.startNoteEdit(t.dataset.id);
+                break;
+            case "note-edit-save":
+                this.saveNoteEdit();
+                break;
+            case "note-edit-cancel":
+                this.cancelNoteEdit();
+                break;
+            case "note-copy":
+                if (t.dataset.id) this.copyNote(t.dataset.id);
+                break;
+            case "note-todo":
+                if (t.dataset.id) this.noteToTodo(t.dataset.id);
+                break;
+            case "note-filter": {
+                const ui = this.noteUI();
+                ui.filter = t.dataset.f === "pinned" ? "pinned" : "all";
+                this.refreshNotesPage();
+                break;
+            }
             case "search-open": {
                 const idx = parseInt(t.dataset.idx, 10);
                 const it = this.ui.search.items[idx >= 0 ? idx : 0] || this.ui.search.items.find((x) => x.id === t.dataset.id);
@@ -5023,40 +8714,90 @@ ${styleRows}
             case "toggle-card": {
                 const key = t.dataset.card;
                 if (!key) break;
+                const scope = this.cardsScope();
                 if (PRO_CARD_KEYS.includes(key) && this.plugin.cardLocked(key)) {
                     this.openLicense(key);
                     break;
                 }
-                if (key === "gallery") { this.toggleGalleryCard(); break; }
-                if (key === "project") { this.toggleProjectCard(); break; }
-                const hidden = cfg.hiddenCards || (cfg.hiddenCards = []);
+                if (key === "gallery") { this.toggleGalleryCard(scope); break; }
+                if (key === "project") { this.toggleProjectCard(scope); break; }
+                if (key === "reader") { this.toggleReaderCard(scope); break; }
+                const cardState = this.getCardState(scope);
+                if (cardState.has(key)) cardState.removeHidden(key); else cardState.addHidden(key);
+                p.saveConfigNow();
+                this.render();
+                break;
+            }
+            case "cards-reset": {
+                const scope = t.dataset.scope === "pro" ? "pro" : "normal";
+                const cardState = this.getCardState(this.cardsScope());
+                cardState.setHidden(cardState.hidden.filter((k) => PRO_CARD_KEYS.includes(k) !== (scope === "pro")));
+                p.saveConfigNow();
+                this.render();
+                if (scope === "pro") {
+                    if (!p.isPro()) showMessage("书房、光影图库与项目节点需激活 Pro 后显示", 2600);
+                    else showMessage("Pro 卡片已全部显示", 1800);
+                } else {
+                    showMessage("常规卡片已全部显示", 1800);
+                }
+                break;
+            }
+            case "card-up":
+            case "card-down": {
+                const key = t.dataset.card;
+                const cardState = this.getCardState(this.cardsScope());
+                const isRail = RAIL_KEYS.includes(key);
+                const arr = (isRail ? cardState.railOrder : cardState.cardOrder).slice();
+                const i = arr.indexOf(key);
+                if (i === -1) break;
+                const keyIsPro = PRO_CARD_KEYS.includes(key);
+                const step = act === "card-up" ? -1 : 1;
+                let j = i + step;
+                while (j >= 0 && j < arr.length && PRO_CARD_KEYS.includes(arr[j]) !== keyIsPro) j += step;
+                if (j < 0 || j >= arr.length) break;
+                arr.splice(i, 1);
+                arr.splice(j, 0, key);
+                cardState.setOrder(isRail, arr);
+                p.saveConfigNow();
+                this.render();
+                break;
+            }
+            case "toggle-nav": {
+                const key = t.dataset.nav;
+                if (!NAV_MID_KEYS.includes(key)) break;
+                if (key === "subscriptions" && p.cardLocked("subscriptions")) {
+                    this.openLicense("subscriptions");
+                    break;
+                }
+                const hidden = cfg.hiddenNav || (cfg.hiddenNav = []);
                 const i = hidden.indexOf(key);
                 if (i === -1) hidden.push(key); else hidden.splice(i, 1);
                 p.saveConfigNow();
                 this.render();
                 break;
             }
-            case "cards-reset":
-                cfg.hiddenCards = [];
-                p.saveConfigNow();
-                this.render();
-                if (!p.isPro()) showMessage("其他卡片已全部显示；光影图库与项目节点需激活 Pro 后显示", 2600);
-                break;
-            case "card-up":
-            case "card-down": {
-                const key = t.dataset.card;
-                const isRail = RAIL_KEYS.includes(key);
-                const arr = (isRail ? cfg.railOrder : cfg.cardOrder).slice();
+            case "nav-up":
+            case "nav-down": {
+                const key = t.dataset.nav;
+                if (!NAV_MID_KEYS.includes(key)) break;
+                const arr = normalizeOrder(cfg.navOrder, NAV_MID_KEYS).slice();
                 const i = arr.indexOf(key);
-                const j = act === "card-up" ? i - 1 : i + 1;
+                const j = act === "nav-up" ? i - 1 : i + 1;
                 if (i === -1 || j < 0 || j >= arr.length) break;
                 arr.splice(i, 1);
                 arr.splice(j, 0, key);
-                if (isRail) cfg.railOrder = arr; else cfg.cardOrder = arr;
+                cfg.navOrder = arr;
                 p.saveConfigNow();
                 this.render();
                 break;
             }
+            case "nav-reset":
+                cfg.navOrder = NAV_MID_KEYS.slice();
+                cfg.hiddenNav = [];
+                p.saveConfigNow();
+                this.render();
+                showMessage("顶栏导航已恢复默认", 1500);
+                break;
             case "toggle-launch":
                 cfg.openOnLaunch = !cfg.openOnLaunch;
                 p.saveConfigNow();
@@ -5296,6 +9037,8 @@ SwcHomepage.__test = {
     normalizeNotes,
     normalizeUsage,
     normalizeTodos,
+    normalizeBookmarks,
+    normalizeSubs,
     normalizeSeen,
     normalizeFocus,
     parseProjectNodes,
