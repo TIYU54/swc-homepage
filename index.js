@@ -28,10 +28,11 @@ const TEMPLATES_FILE = "templates.json";
 const ASSETS_FILE = "assets.json";
 const HABITS_FILE = "habits.json";
 const COUNTDOWNS_FILE = "countdowns.json";
+const MOVIES_FILE = "movies.json";
 const WEATHER_DEFAULT_CITY = "成都";
 const WEATHER_TTL = 30 * 60 * 1000;
 const PLUGIN_TITLE = "个人主页";
-const VERSION = "1.5.12"; // 与 plugin.json 的 version 保持一致
+const VERSION = "1.5.13"; // 与 plugin.json 的 version 保持一致
 
 /* ------------------------------------------------------------------ *
  * 常量
@@ -59,11 +60,12 @@ const CARDS = [
     { key: "templates", label: "快捷模板", desc: "一键按思源模板或自定义 Markdown 在指定笔记本新建文档，支持日期占位符" },
     { key: "assets", label: "我的装备", desc: "记录数码设备与大件物品购入价、服役天数、日均折旧成本与保修到期提醒" },
     { key: "habits", label: "习惯打卡", desc: "每日微习惯与本周 7 天圆点打卡，自动统计连续打卡天数" },
-    { key: "countdowns", label: "倒数日", desc: "右栏重要节点倒数与正数日：支持焦点置顶、进度条与按年/按月循环" }
+    { key: "countdowns", label: "倒数日", desc: "右栏重要节点倒数与正数日：支持焦点置顶、进度条与按年/按月循环" },
+    { key: "movies", label: "影视库", desc: "电影与剧集海报墙：支持豆瓣搜索/链接导入、评分、追剧进度与观影短评" }
 ];
 
 /* Pro 收费功能：联动与高级卡片需要激活码才能开启和显示 */
-const PRO_CARD_KEYS = ["project", "gallery", "reader", "subscriptions", "assets", "habits"];
+const PRO_CARD_KEYS = ["project", "gallery", "reader", "subscriptions", "assets", "movies"];
 /* Ed25519 公钥（可公开，对应 swc-license/public-key.txt；私钥不随插件分发） */
 const PRO_PUBKEY_B64 = "jmeVRq1I4Ckq7nSoGEJgsHB8-LDK2oBlGCJqKZ8-V1c";
 const PRO_CODE_PREFIX = "SWC1";
@@ -315,7 +317,21 @@ const hexLum = (hx) => {
 const applySystemSkinVars = (dark) => {
     const root = document.documentElement;
     CUSTOM_SKIN_VARS.concat(SYSTEM_EXTRA_VARS).forEach((name) => root.style.removeProperty(name));
-    const { page, card, tx: tx0 } = systemBaseColors();
+    let { page, card, tx: tx0 } = systemBaseColors();
+    /* 浅色模式下若启动瞬间读到思源尚未切换完的深色底（亮度 < 0.5），绝不把深色底写进浅色主页 */
+    if (!dark) {
+        const pLum = hexLum(page);
+        const cLum = hexLum(card);
+        if ((pLum !== null && pLum < 0.5) || (cLum !== null && cLum < 0.5)) {
+            let cached = null;
+            try { cached = JSON.parse(localStorage.getItem("swc-homepage-syslight-v1") || "null"); } catch (e) { cached = null; }
+            page = (cached && cached.page) || "#f4f5f8";
+            card = (cached && cached.card) || "#ffffff";
+            tx0 = (cached && cached.tx) || "";
+        } else {
+            try { localStorage.setItem("swc-homepage-syslight-v1", JSON.stringify({ page, card, tx: tx0 || "" })); } catch (e) { /* ignore */ }
+        }
+    }
     /* 强调色跟底色同色系，只差深浅：浅色取更深一档，夜间取更亮一档 */
     const c = accentFromBase(page, dark) || systemThemeColor();
     if (dark) {
@@ -364,10 +380,10 @@ const skinsHTML = (cfg) => allSkinsOf(cfg).map((s) => `<span class="swh-skin-ite
 const FOCUS_POMO = 25; // 番茄钟时长（分钟）
 
 /* 主页卡片分区与默认顺序（可拖动排序，存 config.cardOrder / railOrder） */
-const CARD_KEYS = ["quick", "templates", "recent", "notes", "todos", "habits", "spaces", "bookmarks", "subscriptions", "assets", "reader", "gallery"];
+const CARD_KEYS = ["quick", "templates", "recent", "notes", "todos", "habits", "spaces", "bookmarks", "movies", "subscriptions", "assets", "reader", "gallery"];
 const RAIL_KEYS = ["weather", "calendar", "countdowns", "usage", "heatmap", "project", "focus"];
 /* 顶栏导航可自定义的中间页面（总览固定首位、设置固定末位） */
-const NAV_MID_KEYS = ["quick", "notes", "todos", "bookmarks", "subscriptions", "assets"];
+const NAV_MID_KEYS = ["quick", "notes", "todos", "bookmarks", "movies", "subscriptions", "assets"];
 const NAV_META = {
     home: { label: "总览", desc: "今日总览与主页卡片" },
     quick: { label: "常用", desc: "自定义分组与置顶文档" },
@@ -376,6 +392,7 @@ const NAV_META = {
     bookmarks: { label: "网页书签", desc: "书签分组、置顶与访问统计" },
     subscriptions: { label: "订阅", desc: "螺旋日历、月度汇总与全部订阅" },
     assets: { label: "资产", desc: "装备清单、日均折旧与保修提醒" },
+    movies: { label: "影视库", desc: "电影与剧集海报墙、豆瓣导入与观影记录" },
     settings: { label: "设置", desc: "外观、导航、卡片与数据" }
 };
 
@@ -785,16 +802,34 @@ async function post(url, payload) {
     return res.data;
 }
 
-/* 思源当前是不是深色主题：先看属性，再看主题背景色亮度 */
+/* 思源当前是不是深色主题：最优先读思源官方配置 mode（0=浅色 1=深色），再看属性与背景色亮度 */
 function siyuanIsDark() {
     try {
+        const mode = window.siyuan && window.siyuan.config && window.siyuan.config.appearance
+            ? window.siyuan.config.appearance.mode
+            : null;
+        if (mode === 1) return true;
+        if (mode === 0) return false;
         const root = document.documentElement;
         const attr = (root.getAttribute("data-theme-mode") || "").toLowerCase();
         if (attr === "dark") return true;
         if (attr === "light") return false;
         const parseLum = (val) => {
-            const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(String(val || ""));
+            const s = String(val || "").trim();
+            if (!s || s === "transparent") return null;
+            const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+            if (hex) {
+                const h = hex[1].length === 3
+                    ? hex[1].split("").map((c) => c + c).join("")
+                    : hex[1];
+                const r = parseInt(h.slice(0, 2), 16);
+                const g = parseInt(h.slice(2, 4), 16);
+                const b = parseInt(h.slice(4, 6), 16);
+                return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+            }
+            const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?/.exec(s);
             if (!m) return null;
+            if (m[4] !== undefined && +m[4] < 0.05) return null;
             return (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255;
         };
         const lum = parseLum(getComputedStyle(root).getPropertyValue("--b3-theme-background"));
@@ -890,7 +925,8 @@ const ICON = {
     flame: `<svg viewBox="0 0 24 24"><path d="M12.3 3.2c.6 3.1-1.9 4.7-2.4 7.2-.2 1 .3 2 1.2 2.4.9.3 1.9-.2 2.3-1.2.4-1 .2-2.2-.2-3.1 2.7 1.2 4.8 3.7 4.8 6.8a6 6 0 1 1-12 0c0-3.3 2.5-5.7 4.2-8.2.9-1.3 1.5-2.5 2.1-3.9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
     hourglass: `<svg viewBox="0 0 24 24"><path d="M6.5 3.5h11M6.5 20.5h11M7.5 3.5v3.1a4.5 4.5 0 0 0 2.1 3.8l2.4 1.6 2.4-1.6a4.5 4.5 0 0 0 2.1-3.8V3.5M7.5 20.5v-3.1a4.5 4.5 0 0 1 2.1-3.8l2.4-1.6 2.4 1.6a4.5 4.5 0 0 1 2.1 3.8v3.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     star: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 1 5.6L12 16.6 6.9 19.3l1-5.6-4-4 5.6-.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>`,
-    starFill: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 1 5.6L12 16.6 6.9 19.3l1-5.6-4-4 5.6-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`
+    starFill: `<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.1 5.6.8-4 4 1 5.6L12 16.6 6.9 19.3l1-5.6-4-4 5.6-.8z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
+    film: `<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 4.5v15M16.5 4.5v15M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4M7.5 12h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`
 };
 
 /* 顶部按钮下方的动态简笔猫（跟着主题色换色：蹭头、眨眼、摆尾、呼吸） */
@@ -1010,6 +1046,7 @@ function defaultConfig() {
         quoteText: "",
         hiddenCards: [],
         cardOrder: CARD_KEYS.slice(),
+        cardCols: {},
         railOrder: RAIL_KEYS.slice(),
         dockHiddenCards: [],
         dockCardOrder: CARD_KEYS.slice(),
@@ -1059,6 +1096,12 @@ function normalizeConfig(raw) {
     const hidden = Array.isArray(cfg.hiddenCards) ? cfg.hiddenCards : [];
     cfg.hiddenCards = hidden.filter((k, i) => CARDS.some((c) => c.key === k) && hidden.indexOf(k) === i);
     cfg.cardOrder = normalizeOrder(cfg.cardOrder, CARD_KEYS);
+    const rawCols = cfg.cardCols && typeof cfg.cardCols === "object" ? cfg.cardCols : {};
+    const cleanCols = {};
+    Object.keys(rawCols).forEach((k) => {
+        if (CARD_KEYS.includes(k) && (rawCols[k] === 1 || rawCols[k] === 2)) cleanCols[k] = rawCols[k];
+    });
+    cfg.cardCols = cleanCols;
     const rawRail = Array.isArray(cfg.railOrder) ? cfg.railOrder : [];
     cfg.railOrder = normalizeOrder(cfg.railOrder, RAIL_KEYS);
     // 老配置没有天气卡片时把它放到右栏最上面，打开主页就能看到
@@ -1590,6 +1633,531 @@ const ASSET_CATEGORIES = [
     { key: "other", label: "其他", icon: MINI_ICONS.other }
 ];
 
+/* ---------------- 影音墙（电影 / 剧集 · 豆瓣联动） ---------------- */
+
+const MOVIE_STATUS_LIST = [
+    { key: "watching", label: "在看" },
+    { key: "want", label: "想看" },
+    { key: "watched", label: "已看" }
+];
+
+const MOVIE_TYPE_LIST = [
+    { key: "movie", label: "电影" },
+    { key: "tv", label: "剧集" }
+];
+
+function defaultMoviesData() {
+    return { items: [] };
+}
+
+function parseDoubanId(input) {
+    const s = String(input || "").trim();
+    if (!s) return "";
+    const m = s.match(/douban\.com\/(?:movie\/)?subject\/(\d{4,12})/i);
+    if (m) return m[1];
+    if (/^\d{5,11}$/.test(s)) return s;
+    return "";
+}
+
+function normalizeMovieUrl(url, doubanId) {
+    const u = String(url || "").trim();
+    if (/^https?:\/\//i.test(u)) return u;
+    if (doubanId) return `https://movie.douban.com/subject/${doubanId}/`;
+    return "";
+}
+
+function normalizeMovies(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const list = Array.isArray(src.items) ? src.items : [];
+    const seen = new Set();
+    const items = [];
+    for (const r of list) {
+        if (!r || typeof r !== "object") continue;
+        const title = String(r.title || "").trim().slice(0, 80);
+        if (!title) continue;
+        const id = typeof r.id === "string" && r.id ? r.id : uid("mov");
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const type = r.type === "tv" ? "tv" : "movie";
+        const status = ["watching", "want", "watched"].includes(r.status) ? r.status : "want";
+        const doubanId = parseDoubanId(r.doubanId || r.doubanUrl || "");
+        const rawScore = Number(r.doubanScore);
+        const doubanScore = Number.isFinite(rawScore) && rawScore > 0 ? Math.min(10, Math.round(rawScore * 10) / 10) : 0;
+        const rawMy = Number(r.myRating);
+        const myRating = Number.isFinite(rawMy) && rawMy > 0 ? Math.min(5, Math.max(0, Math.round(rawMy))) : 0;
+        const epTotal = Math.max(0, Math.min(9999, Math.round(Number(r.epTotal) || 0)));
+        const epCur = Math.max(0, Math.min(epTotal || 9999, Math.round(Number(r.epCur) || 0)));
+        const poster = String(r.poster || "").trim().replace(/^http:\/\//i, "https://");
+        items.push({
+            id,
+            title,
+            originalTitle: String(r.originalTitle || "").trim().slice(0, 100),
+            type,
+            status,
+            year: String(r.year || "").trim().replace(/[^\d]/g, "").slice(0, 4),
+            genres: String(r.genres || "").trim().slice(0, 60),
+            poster: isValidPosterUrl(poster) ? poster : "",
+            doubanId,
+            doubanUrl: normalizeMovieUrl(r.doubanUrl, doubanId),
+            doubanScore,
+            myRating,
+            epCur,
+            epTotal,
+            note: String(r.note || "").trim().slice(0, 300),
+            doubanComment: String(r.doubanComment || "").trim().slice(0, 400),
+            doubanCommentAuthor: String(r.doubanCommentAuthor || "").trim().slice(0, 60),
+            doubanCommentVotes: Math.max(0, Math.round(Number(r.doubanCommentVotes) || 0)),
+            docId: typeof r.docId === "string" ? r.docId.trim() : "",
+            addedAt: Number(r.addedAt) || Date.now(),
+            updatedAt: Number(r.updatedAt) || Number(r.addedAt) || Date.now()
+        });
+    }
+    return { items };
+}
+
+function moviePosterHue(title) {
+    const s = String(title || "film");
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return Math.abs(h) % 360;
+}
+
+function decodeHtmlEntities(s) {
+    return String(s || "")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+        .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)));
+}
+
+function parseDoubanSubjectHTML(html, fallbackId) {
+    const text = String(html || "");
+    const out = {
+        doubanId: String(fallbackId || ""),
+        doubanUrl: fallbackId ? `https://movie.douban.com/subject/${fallbackId}/` : "",
+        title: "",
+        originalTitle: "",
+        type: "movie",
+        year: "",
+        genres: "",
+        poster: "",
+        doubanScore: 0,
+        epTotal: 0
+    };
+    /* 1. JSON-LD 优先 */
+    const ldMatch = text.match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i);
+    if (ldMatch && ldMatch[1]) {
+        try {
+            const cleanJson = ldMatch[1].trim().replace(/[\r\n\t]+/g, " ");
+            const ld = JSON.parse(cleanJson);
+            if (ld && typeof ld === "object") {
+                const rawName = decodeHtmlEntities(ld.name || "").trim();
+                if (rawName) {
+                    const parts = rawName.split(/\s+/);
+                    if (parts.length > 1 && /[\u4e00-\u9fa5]/.test(parts[0]) && !/[\u4e00-\u9fa5]/.test(parts[parts.length - 1])) {
+                        const zhParts = [];
+                        const origParts = [];
+                        let inOrig = false;
+                        for (const tok of parts) {
+                            if (!inOrig && /[\u4e00-\u9fa5]/.test(tok)) zhParts.push(tok);
+                            else { inOrig = true; origParts.push(tok); }
+                        }
+                        out.title = zhParts.join(" ") || rawName;
+                        out.originalTitle = origParts.join(" ");
+                    } else {
+                        out.title = rawName;
+                    }
+                }
+                if (ld.image) out.poster = String(ld.image).trim().replace(/^http:\/\//i, "https://");
+                if (ld.datePublished) {
+                    const ym = String(ld.datePublished).match(/(\d{4})/);
+                    if (ym) out.year = ym[1];
+                }
+                if (Array.isArray(ld.genre)) out.genres = ld.genre.map((g) => decodeHtmlEntities(g)).filter(Boolean).slice(0, 4).join(" / ");
+                else if (typeof ld.genre === "string") out.genres = decodeHtmlEntities(ld.genre);
+                if (ld.aggregateRating && ld.aggregateRating.ratingValue) {
+                    const sc = Number(ld.aggregateRating.ratingValue);
+                    if (Number.isFinite(sc) && sc > 0) out.doubanScore = Math.round(sc * 10) / 10;
+                }
+                if (ld["@type"] === "TVSeries") out.type = "tv";
+                if (ld.url) {
+                    const idM = parseDoubanId(ld.url);
+                    if (idM) {
+                        out.doubanId = idM;
+                        out.doubanUrl = `https://movie.douban.com/subject/${idM}/`;
+                    }
+                }
+            }
+        } catch (e) { /* fallback to regex */ }
+    }
+    /* 2. HTML Meta / DOM 兜底 */
+    if (!out.title) {
+        const mTitle = text.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)
+            || text.match(/<span[^>]*property=["']v:itemreviewed["'][^>]*>([^<]+)<\/span>/i);
+        if (mTitle) out.title = decodeHtmlEntities(mTitle[1]).replace(/\s*\(豆瓣\)\s*$/, "").trim();
+    }
+    if (!out.poster) {
+        const mImg = text.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i);
+        if (mImg) out.poster = decodeHtmlEntities(mImg[1]).trim().replace(/^http:\/\//i, "https://");
+    }
+    if (!out.doubanScore) {
+        const mScore = text.match(/class=["'][^"']*rating_num[^"']*["'][^>]*>\s*([\d.]+)\s*</i);
+        if (mScore) {
+            const sc = Number(mScore[1]);
+            if (Number.isFinite(sc) && sc > 0) out.doubanScore = Math.round(sc * 10) / 10;
+        }
+    }
+    if (!out.year) {
+        const mYear = text.match(/class=["']year["'][^>]*>\(?(\d{4})\)?</i);
+        if (mYear) out.year = mYear[1];
+    }
+    const mEp = text.match(/集数:<\/span>\s*(\d+)/i);
+    if (mEp) {
+        out.epTotal = Math.max(0, parseInt(mEp[1], 10) || 0);
+        if (out.epTotal > 1) out.type = "tv";
+    }
+    const topCmt = parseDoubanTopCommentHTML(text);
+    if (topCmt && topCmt.content) {
+        out.doubanComment = topCmt.content;
+        out.doubanCommentAuthor = topCmt.author;
+        out.doubanCommentVotes = topCmt.votes;
+    }
+    return out;
+}
+
+function parseDoubanTopCommentHTML(html) {
+    const text = String(html || "");
+    if (!text) return null;
+    const parts = text.split(/<div[^>]*class=["'][^"']*\bcomment-item\b[^"']*["'][^>]*>/i);
+    if (parts.length < 2) return null;
+    let best = null;
+    for (let i = 1; i < parts.length; i++) {
+        const seg = parts[i].slice(0, 4000);
+        const mShort = seg.match(/<span[^>]*class=["'][^"']*\bshort\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
+        if (!mShort) continue;
+        const content = decodeHtmlEntities(mShort[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 400);
+        if (!content) continue;
+        const mVotes = seg.match(/class=["'][^"']*\bvotes\b[^"']*["'][^>]*>\s*(\d+)\s*</i);
+        const votes = mVotes ? (parseInt(mVotes[1], 10) || 0) : 0;
+        const mAuthor = seg.match(/class=["'][^"']*\bcomment-info\b[^"']*["'][\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i);
+        const author = mAuthor ? decodeHtmlEntities(mAuthor[1].replace(/<[^>]+>/g, "")).trim().slice(0, 60) : "";
+        if (!best || votes > best.votes) {
+            best = { content, author, votes };
+        }
+    }
+    return best;
+}
+
+async function doubanFetchTopComment(id) {
+    if (!id) return null;
+    const ref = `https://movie.douban.com/subject/${id}/`;
+    try {
+        const html = await doubanProxyGet(`https://movie.douban.com/subject/${id}/comments?sort=new_score&status=P`, { referer: ref });
+        const best = parseDoubanTopCommentHTML(html);
+        if (best && best.content) return best;
+    } catch (e) { /* fallback to subject page */ }
+    try {
+        const html = await doubanProxyGet(ref, { referer: "https://movie.douban.com/" });
+        const best = parseDoubanTopCommentHTML(html);
+        if (best && best.content) return best;
+    } catch (e) { /* ignore */ }
+    return null;
+}
+
+const MOVIE_POSTER_DIR = "/data/public/swc-homepage/posters";
+const MOVIE_POSTER_PREFIX = "/public/swc-homepage/posters";
+
+function isValidPosterUrl(u) {
+    const s = String(u || "").trim();
+    return /^(\/public\/|\/assets\/|https?:\/\/|data:image\/)/i.test(s);
+}
+
+function doubanRandBid() {
+    const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let s = "";
+    for (let i = 0; i < 11; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+}
+
+function doubanNodeGetBuffer(url, opts, depth) {
+    const hop = depth || 0;
+    if (hop > 4) return Promise.reject(new Error("重定向次数过多"));
+    return new Promise((resolve, reject) => {
+        if (typeof require !== "function") { reject(new Error("no-node")); return; }
+        let https, http;
+        try {
+            https = require("https");
+            http = require("http");
+        } catch (e) {
+            reject(new Error("no-node"));
+            return;
+        }
+        const o = opts || {};
+        const mod = /^http:\/\//i.test(url) ? http : https;
+        const headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Referer": o.referer || "https://movie.douban.com/",
+            "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+            "Cookie": `bid=${doubanRandBid()}`
+        };
+        const req = mod.get(url, { headers, timeout: o.timeout || 10000 }, (res) => {
+            const code = res.statusCode || 0;
+            if ([301, 302, 303, 307, 308].includes(code) && res.headers && res.headers.location) {
+                res.resume();
+                let nextUrl = res.headers.location;
+                try { nextUrl = new URL(nextUrl, url).href; } catch (e) { /* keep raw */ }
+                doubanNodeGetBuffer(nextUrl, opts, hop + 1).then(resolve, reject);
+                return;
+            }
+            const chunks = [];
+            res.on("data", (c) => chunks.push(c));
+            res.on("end", () => {
+                if (code >= 400) { reject(new Error(`HTTP ${code}`)); return; }
+                const buf = Buffer.concat(chunks);
+                const ct = String((res.headers && res.headers["content-type"]) || "image/jpeg").split(";")[0].trim().toLowerCase();
+                if (!buf.length || !ct.startsWith("image/")) { reject(new Error("非图片内容")); return; }
+                resolve({ buf, mime: ct });
+            });
+        });
+        req.on("timeout", () => { req.destroy(new Error("图片下载超时")); });
+        req.on("error", (err) => reject(err));
+    });
+}
+
+async function doubanPosterToDataUrl(url) {
+    const u = String(url || "").trim().replace(/^http:\/\//i, "https://");
+    if (!/^https?:\/\//i.test(u)) return "";
+    try {
+        const { buf, mime } = await doubanNodeGetBuffer(u, { timeout: 8000 }, 0);
+        return `data:${mime};base64,${buf.toString("base64")}`;
+    } catch (e) {
+        return "";
+    }
+}
+
+async function cacheMoviePoster(url, keyHint) {
+    const u = String(url || "").trim().replace(/^http:\/\//i, "https://");
+    if (!u) return "";
+    if (/^(\/public\/|\/assets\/|data:image\/)/i.test(u)) return u;
+    if (!/^https?:\/\//i.test(u)) return "";
+    try {
+        const { buf, mime } = await doubanNodeGetBuffer(u, { timeout: 10000 }, 0);
+        const ext = mime.includes("webp") ? "webp" : (mime.includes("png") ? "png" : "jpg");
+        const safeKey = String(keyHint || uid("p")).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) || uid("p");
+        const filename = `${safeKey}.${ext}`;
+        const fd = new FormData();
+        fd.append("path", `${MOVIE_POSTER_DIR}/${filename}`);
+        fd.append("isDir", "false");
+        fd.append("modTime", String(Math.floor(Date.now() / 1000)));
+        fd.append("file", new Blob([buf], { type: mime }), filename);
+        const res = await fetch("/api/file/putFile", { method: "POST", body: fd });
+        const j = await res.json().catch(() => null);
+        if (res.ok && j && j.code === 0) {
+            return `${MOVIE_POSTER_PREFIX}/${filename}`;
+        }
+        if (buf.length <= 260000) return `data:${mime};base64,${buf.toString("base64")}`;
+    } catch (e) { /* keep original url */ }
+    return u;
+}
+
+function doubanNodeGet(url, opts, depth) {
+    const hop = depth || 0;
+    if (hop > 4) return Promise.reject(new Error("重定向次数过多"));
+    return new Promise((resolve, reject) => {
+        if (typeof require !== "function") { reject(new Error("no-node")); return; }
+        let https, http, zlib;
+        try {
+            https = require("https");
+            http = require("http");
+            zlib = require("zlib");
+        } catch (e) {
+            reject(new Error("no-node"));
+            return;
+        }
+        const o = opts || {};
+        const mod = /^http:\/\//i.test(url) ? http : https;
+        const headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Referer": o.referer || "https://movie.douban.com/",
+            "Accept": o.json ? "application/json, text/javascript, */*; q=0.01" : "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Accept-Encoding": "gzip, deflate",
+            "Cookie": `bid=${doubanRandBid()}`
+        };
+        if (o.xhr) headers["X-Requested-With"] = "XMLHttpRequest";
+        const req = mod.get(url, { headers, timeout: o.timeout || 9000 }, (res) => {
+            const code = res.statusCode || 0;
+            if ([301, 302, 303, 307, 308].includes(code) && res.headers && res.headers.location) {
+                res.resume();
+                let nextUrl = res.headers.location;
+                try { nextUrl = new URL(nextUrl, url).href; } catch (e) { /* keep raw */ }
+                doubanNodeGet(nextUrl, opts, hop + 1).then(resolve, reject);
+                return;
+            }
+            const chunks = [];
+            res.on("data", (c) => chunks.push(c));
+            res.on("end", () => {
+                const raw = Buffer.concat(chunks);
+                const enc = String((res.headers && res.headers["content-encoding"]) || "").toLowerCase();
+                const finish = (buf) => {
+                    const text = buf.toString("utf8");
+                    if (code >= 400) {
+                        reject(new Error(`豆瓣返回 HTTP ${code}`));
+                        return;
+                    }
+                    resolve(text);
+                };
+                if (enc.includes("gzip")) {
+                    zlib.gunzip(raw, (err, buf) => finish(err ? raw : buf));
+                } else if (enc.includes("deflate")) {
+                    zlib.inflate(raw, (err, buf) => finish(err ? raw : buf));
+                } else {
+                    finish(raw);
+                }
+            });
+        });
+        req.on("timeout", () => { req.destroy(new Error("豆瓣请求超时")); });
+        req.on("error", (err) => reject(err));
+    });
+}
+
+async function doubanProxyGet(url, opts) {
+    const o = opts || {};
+    /* 桌面端优先走 Node 原生 https（避免 forwardProxy 附加 Content-Type 导致豆瓣 400） */
+    try {
+        return await doubanNodeGet(url, o, 0);
+    } catch (nodeErr) {
+        if (nodeErr && nodeErr.message !== "no-node") {
+            /* Node 已连上但豆瓣返回非 200 时，继续尝试 forwardProxy 作为备选 */
+        }
+    }
+    const data = await post("/api/network/forwardProxy", {
+        url,
+        method: "GET",
+        timeout: o.timeout || 9000,
+        contentType: "text/plain",
+        headers: [
+            { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36" },
+            { "Referer": o.referer || "https://movie.douban.com/" }
+        ]
+    });
+    if (!data || (data.status && data.status >= 400)) {
+        throw new Error(`豆瓣请求失败（HTTP ${data ? data.status : "无响应"}）`);
+    }
+    return String(data.body || "");
+}
+
+async function doubanFetchAbstract(id) {
+    try {
+        const body = await doubanProxyGet(`https://movie.douban.com/j/subject_abstract?subject_id=${id}`, {
+            json: true,
+            referer: `https://movie.douban.com/subject/${id}/`
+        });
+        const j = JSON.parse(body);
+        const s = j && j.subject;
+        if (!s || !s.title) return null;
+        const epTotal = Math.max(0, parseInt(s.episodes_count || 0, 10) || 0);
+        const isTv = s.is_tv === true || epTotal > 1;
+        const score = Number(s.rate) > 0 ? Math.round(Number(s.rate) * 10) / 10 : 0;
+        const sc = s.short_comment && typeof s.short_comment === "object" ? s.short_comment : null;
+        const out = {
+            doubanId: String(s.id || id),
+            doubanUrl: `https://movie.douban.com/subject/${s.id || id}/`,
+            title: decodeHtmlEntities(s.title).trim(),
+            originalTitle: "",
+            type: isTv ? "tv" : "movie",
+            year: String(s.release_year || "").replace(/[^\d]/g, "").slice(0, 4),
+            genres: Array.isArray(s.types) ? s.types.filter(Boolean).slice(0, 4).join(" / ") : "",
+            poster: "",
+            doubanScore: score,
+            epTotal,
+            doubanComment: sc && sc.content ? decodeHtmlEntities(sc.content).replace(/\s+/g, " ").trim().slice(0, 400) : "",
+            doubanCommentAuthor: sc && sc.author ? decodeHtmlEntities(sc.author).trim().slice(0, 60) : "",
+            doubanCommentVotes: 0
+        };
+        /* 并行通过 subject_suggest 补全海报/原名，并摘取点赞最高的豆瓣短评 */
+        await Promise.all([
+            (async () => {
+                try {
+                    const sgBody = await doubanProxyGet(`https://movie.douban.com/j/subject_suggest?q=${encodeURIComponent(out.title)}`, { json: true });
+                    const arr = JSON.parse(sgBody);
+                    if (Array.isArray(arr)) {
+                        const hit = arr.find((x) => x && String(x.id) === out.doubanId) || arr[0];
+                        if (hit) {
+                            if (hit.img) out.poster = String(hit.img).trim().replace(/^http:\/\//i, "https://");
+                            if (hit.sub_title) out.originalTitle = decodeHtmlEntities(hit.sub_title).trim();
+                            if (!out.year && hit.year) out.year = String(hit.year).replace(/[^\d]/g, "").slice(0, 4);
+                        }
+                    }
+                } catch (e) { /* poster optional */ }
+            })(),
+            (async () => {
+                const topCmt = await doubanFetchTopComment(out.doubanId);
+                if (topCmt && topCmt.content) {
+                    out.doubanComment = topCmt.content;
+                    out.doubanCommentAuthor = topCmt.author;
+                    out.doubanCommentVotes = topCmt.votes;
+                }
+            })()
+        ]);
+        return out;
+    } catch (e) {
+        return null;
+    }
+}
+
+async function doubanFetchSubject(urlOrId) {
+    const id = parseDoubanId(urlOrId);
+    if (!id) throw new Error("未识别到有效的豆瓣条目链接或 ID");
+    /* 通道 1：豆瓣 JSON 摘要接口 + suggest 补海报（极少触发网页验证） */
+    const ab = await doubanFetchAbstract(id);
+    if (ab && ab.title) return ab;
+    /* 通道 2：带随机 bid Cookie 的详情页 HTML 解析兜底 */
+    try {
+        const html = await doubanProxyGet(`https://movie.douban.com/subject/${id}/`, { referer: "https://movie.douban.com/" });
+        const parsed = parseDoubanSubjectHTML(html, id);
+        if (parsed && parsed.title) return parsed;
+    } catch (e) { /* fall through */ }
+    throw new Error("豆瓣接口暂时拦截了本次请求，建议直接输入「片名」搜索，或稍后重试");
+}
+
+async function doubanSearch(query) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const directId = parseDoubanId(q);
+    if (directId) {
+        const item = await doubanFetchSubject(directId);
+        return [item];
+    }
+    const body = await doubanProxyGet(`https://movie.douban.com/j/subject_suggest?q=${encodeURIComponent(q)}`, { json: true });
+    let arr = [];
+    try { arr = JSON.parse(body); } catch (e) { throw new Error("豆瓣搜索结果解析失败"); }
+    if (!Array.isArray(arr)) return [];
+    return arr
+        .filter((x) => x && x.id && x.title && (!x.type || x.type === "movie" || x.type === "tv"))
+        .slice(0, 8)
+        .map((x) => {
+            const ep = Math.max(0, parseInt(x.episode, 10) || 0);
+            const id = String(x.id);
+            return {
+                doubanId: id,
+                doubanUrl: x.url ? String(x.url) : `https://movie.douban.com/subject/${id}/`,
+                title: decodeHtmlEntities(x.title).trim(),
+                originalTitle: decodeHtmlEntities(x.sub_title || "").trim(),
+                type: (x.type === "tv" || ep > 1) ? "tv" : "movie",
+                year: String(x.year || "").replace(/[^\d]/g, "").slice(0, 4),
+                genres: "",
+                poster: String(x.img || "").trim().replace(/^http:\/\//i, "https://"),
+                doubanScore: 0,
+                epTotal: ep
+            };
+        });
+}
+
 function defaultAssetsData() {
     const today = fmtDateKey(new Date());
     const yrAgo = fmtDateKey(new Date(Date.now() - 320 * 86400000));
@@ -1698,11 +2266,10 @@ function currentWeekDays(nowDate) {
     const now = nowDate || new Date();
     const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dow = (todayMid.getDay() + 6) % 7; // 0=Mon .. 6=Sun
-    const mon = new Date(todayMid.getTime() - dow * 86400000);
     const labels = ["一", "二", "三", "四", "五", "六", "日"];
     const todayKey = fmtDateKey(todayMid);
     return labels.map((label, i) => {
-        const d = new Date(mon.getTime() + i * 86400000);
+        const d = new Date(todayMid.getFullYear(), todayMid.getMonth(), todayMid.getDate() - dow + i);
         const key = fmtDateKey(d);
         return { label, key, isToday: key === todayKey, isFuture: d > todayMid };
     });
@@ -1713,11 +2280,11 @@ function calcHabitStreak(logs, nowDate) {
     const now = nowDate || new Date();
     const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     let cur = new Date(todayMid);
-    if (!logs[fmtDateKey(cur)]) cur = new Date(cur.getTime() - 86400000);
+    if (!logs[fmtDateKey(cur)]) cur.setDate(cur.getDate() - 1);
     let streak = 0;
     while (logs[fmtDateKey(cur)] && streak < 3650) {
         streak += 1;
-        cur = new Date(cur.getTime() - 86400000);
+        cur.setDate(cur.getDate() - 1);
     }
     return streak;
 }
@@ -2211,45 +2778,89 @@ const openSkinColorPicker = (anchor, initial, onConfirm) => {
 class SwcHomepage extends Plugin {
     async onload() {
         this.addIcons(ICONS);
-        let rawCfg = null;
-        try { rawCfg = await this.loadData(CONFIG_FILE); } catch (e) { rawCfg = null; }
-        this._firstRun = !rawCfg || typeof rawCfg !== "object";
-        this.config = normalizeConfig(rawCfg);
-        this._pro = null;
-        this.isPro();
-        try { this.quick = normalizeQuick(await this.loadData(QUICK_FILE)); } catch (e) { this.quick = normalizeQuick(null); }
-        try { this.notes = normalizeNotes(await this.loadData(NOTES_FILE)); } catch (e) { this.notes = normalizeNotes(null); }
-        try { this.usage = normalizeUsage(await this.loadData(USAGE_FILE)); } catch (e) { this.usage = normalizeUsage(null); }
-        try { this.todos = normalizeTodos(await this.loadData(TODOS_FILE)); } catch (e) { this.todos = normalizeTodos(null); }
-        try { this.seen = normalizeSeen(await this.loadData(SEEN_FILE)); } catch (e) { this.seen = normalizeSeen(null); }
-        try { this.focus = normalizeFocus(await this.loadData(FOCUS_FILE)); } catch (e) { this.focus = normalizeFocus(null); }
-        try { this.bookmarks = normalizeBookmarks(await this.loadData(BOOKMARKS_FILE)); } catch (e) { this.bookmarks = normalizeBookmarks(null); }
-        try { this.weather = normalizeWeather(await this.loadData(WEATHER_FILE)); } catch (e) { this.weather = weatherEmpty(); }
-        try { this.subs = normalizeSubs(await this.loadData(SUBS_FILE)); } catch (e) { this.subs = defaultSubsData(); }
-        try { this.templates = normalizeTemplates(await this.loadData(TEMPLATES_FILE)); } catch (e) { this.templates = defaultTemplatesData(); }
-        try { this.assets = normalizeAssets(await this.loadData(ASSETS_FILE)); } catch (e) { this.assets = defaultAssetsData(); }
-        try { this.habits = normalizeHabits(await this.loadData(HABITS_FILE)); } catch (e) { this.habits = defaultHabitsData(); }
-        try { this.countdowns = normalizeCountdowns(await this.loadData(COUNTDOWNS_FILE)); } catch (e) { this.countdowns = defaultCountdownsData(); }
-        if (this._firstRun) await this.saveConfigNow();
+        /* 启动 0ms 立即用上次缓存的明暗状态锁定 html 属性，避免配置加载前闪出夜间模式 */
+        try {
+            const cachedTheme = JSON.parse(localStorage.getItem("swc-homepage-theme-v1") || "null");
+            if (cachedTheme && typeof cachedTheme.dark === "boolean") {
+                if (cachedTheme.skin) document.documentElement.setAttribute("data-swh-skin", cachedTheme.skin);
+                document.documentElement.setAttribute("data-swh-dark", cachedTheme.dark ? "1" : "0");
+            }
+        } catch (e) { /* ignore */ }
 
+        /* 先同步初始化默认数据与状态，立即注册 Tab / Dock / TopBar，避免思源启动恢复页签时短暂出现「此页签的插件暂不可用」 */
+        this._firstRun = false;
+        this._dataReady = false;
+        this._pendingMounts = [];
+        this.config = defaultConfig();
+        this._pro = null;
+        this.quick = normalizeQuick(null);
+        this.notes = normalizeNotes(null);
+        this.usage = normalizeUsage(null);
+        this.todos = normalizeTodos(null);
+        this.seen = normalizeSeen(null);
+        this.focus = normalizeFocus(null);
+        this.bookmarks = normalizeBookmarks(null);
+        this.weather = weatherEmpty();
+        this.subs = defaultSubsData();
+        this.templates = defaultTemplatesData();
+        this.assets = defaultAssetsData();
+        this.habits = defaultHabitsData();
+        this.countdowns = defaultCountdownsData();
+        this.movies = defaultMoviesData();
         this.hubs = [];
         this.notebooks = [];
         this._wsTimer = null;
         this._cfgTimer = null;
         this._launchTimer = null;
         this._launchScheduled = false;
-        if (!this.usage.since) this.usage.since = fmtDateKey(new Date());
-
-        this.applyTheme();
+        this._layoutReadyFired = false;
+        // 同步注册 onLayoutReady，避免异步加载数据时错过思源的布局就绪回调
+        const scheduleLaunch = () => {
+            if (this._unloaded || this._launchScheduled) return;
+            if (!this._dataReady) {
+                this._layoutReadyFired = true;
+                return;
+            }
+            this._launchScheduled = true;
+            this._launchTimer = setTimeout(() => {
+                this._launchTimer = null;
+                if (this._unloaded) return;
+                if (!this._firstRun && !this.config.openOnLaunch) return;
+                this.openHomepage();
+            }, 550);
+        };
+        this._scheduleLaunch = scheduleLaunch;
+        this.onLayoutReady = scheduleLaunch;
+        this._bmTabs = new Set();
+        this._bmViews = new Map();
+        this._bmIconStates = new Map();
+        this._bmIconLoads = new Map();
 
         const plugin = this;
+        const scheduleMount = (el, scope) => {
+            if (!el || plugin._unloaded) return;
+            if (plugin._dataReady) {
+                plugin.mountTab(el, scope);
+            } else {
+                plugin._pendingMounts = (plugin._pendingMounts || []).filter((x) => x.el !== el);
+                plugin._pendingMounts.push({ el, scope });
+            }
+        };
+        const cancelOrUnmount = (el) => {
+            if (!el) return;
+            if (plugin._pendingMounts && plugin._pendingMounts.length) {
+                plugin._pendingMounts = plugin._pendingMounts.filter((x) => x.el !== el);
+            }
+            plugin.unmountTab(el);
+        };
+
         this.addTab({
             type: TAB_TYPE,
             init() {
-                plugin.mountTab(this.element);
+                scheduleMount(this.element);
             },
             beforeDestroy() {
-                plugin.unmountTab(this.element);
+                cancelOrUnmount(this.element);
             },
             destroy() { /* noop */ }
         });
@@ -2265,21 +2876,11 @@ class SwcHomepage extends Plugin {
             data: { html: `<div class="swh-root"></div>` },
             type: DOCK_TYPE,
             init(dock) {
-                plugin.mountTab(dock.element, "dock");
+                scheduleMount(dock.element, "dock");
             },
             destroy() {
-                if (this.element) plugin.unmountTab(this.element);
+                if (this.element) cancelOrUnmount(this.element);
             }
-        });
-        this._bmTabs = new Set();
-        this._bmViews = new Map();
-        this._bmIconStates = new Map();
-        this._bmIconLoads = new Map();
-        ((this.bookmarks && this.bookmarks.items) || []).forEach((b) => {
-            this.registerBookmarkTab(b.id);
-            this.bookmarkIconReady(b).then((ok) => {
-                if (ok && !this._unloaded) this.applyBookmarkIconSymbol(b);
-            });
         });
 
         this.addTopBar({
@@ -2288,6 +2889,69 @@ class SwcHomepage extends Plugin {
             title: this.tabTitle(),
             position: "left",
             callback: () => this.openHomepage()
+        });
+
+        /* 并行加载全部本地数据，大幅缩短启动首屏耗时 */
+        const safeLoad = (file) => this.loadData(file).catch(() => null);
+        const [
+            rawCfg, rawQuick, rawNotes, rawUsage, rawTodos, rawSeen, rawFocus,
+            rawBookmarks, rawWeather, rawSubs, rawTemplates, rawAssets, rawHabits,
+            rawCountdowns, rawMovies
+        ] = await Promise.all([
+            safeLoad(CONFIG_FILE),
+            safeLoad(QUICK_FILE),
+            safeLoad(NOTES_FILE),
+            safeLoad(USAGE_FILE),
+            safeLoad(TODOS_FILE),
+            safeLoad(SEEN_FILE),
+            safeLoad(FOCUS_FILE),
+            safeLoad(BOOKMARKS_FILE),
+            safeLoad(WEATHER_FILE),
+            safeLoad(SUBS_FILE),
+            safeLoad(TEMPLATES_FILE),
+            safeLoad(ASSETS_FILE),
+            safeLoad(HABITS_FILE),
+            safeLoad(COUNTDOWNS_FILE),
+            safeLoad(MOVIES_FILE)
+        ]);
+        if (this._unloaded) return;
+
+        this._firstRun = !rawCfg || typeof rawCfg !== "object";
+        this.config = normalizeConfig(rawCfg);
+        this._pro = null;
+        this.isPro();
+        this.quick = normalizeQuick(rawQuick);
+        this.notes = normalizeNotes(rawNotes);
+        this.usage = normalizeUsage(rawUsage);
+        this.todos = normalizeTodos(rawTodos);
+        this.seen = normalizeSeen(rawSeen);
+        this.focus = normalizeFocus(rawFocus);
+        this.bookmarks = normalizeBookmarks(rawBookmarks);
+        this.weather = rawWeather ? normalizeWeather(rawWeather) : weatherEmpty();
+        this.subs = rawSubs ? normalizeSubs(rawSubs) : defaultSubsData();
+        this.templates = rawTemplates ? normalizeTemplates(rawTemplates) : defaultTemplatesData();
+        this.assets = rawAssets ? normalizeAssets(rawAssets) : defaultAssetsData();
+        this.habits = rawHabits ? normalizeHabits(rawHabits) : defaultHabitsData();
+        this.countdowns = rawCountdowns ? normalizeCountdowns(rawCountdowns) : defaultCountdownsData();
+        this.movies = rawMovies ? normalizeMovies(rawMovies) : defaultMoviesData();
+        if (this._firstRun) await this.saveConfigNow();
+        if (this._unloaded) return;
+
+        if (!this.usage.since) this.usage.since = fmtDateKey(new Date());
+        this.applyTheme();
+        this._dataReady = true;
+
+        const queued = (this._pendingMounts || []).slice();
+        this._pendingMounts = [];
+        queued.forEach((m) => {
+            if (m && m.el && m.el.isConnected !== false) this.mountTab(m.el, m.scope);
+        });
+
+        ((this.bookmarks && this.bookmarks.items) || []).forEach((b) => {
+            this.registerBookmarkTab(b.id);
+            this.bookmarkIconReady(b).then((ok) => {
+                if (ok && !this._unloaded) this.applyBookmarkIconSymbol(b);
+            });
         });
 
         this.addCommand({
@@ -2311,6 +2975,20 @@ class SwcHomepage extends Plugin {
         this._themeTimer = setInterval(() => {
             if (this.config.themeMode === "auto" || this.config.skin === SYSTEM_SKIN_KEY) this.applyTheme();
         }, 3000);
+        if (typeof MutationObserver === "function") {
+            this._themeObs = new MutationObserver(() => {
+                if (!this._unloaded && (this.config.themeMode === "auto" || this.config.skin === SYSTEM_SKIN_KEY)) {
+                    this.applyTheme();
+                }
+            });
+            this._themeObs.observe(document.documentElement, {
+                attributes: true,
+                attributeFilter: ["data-theme-mode", "data-light-theme", "data-dark-theme"]
+            });
+        }
+        this._themeSettleTimers = [120, 450].map((ms) => setTimeout(() => {
+            if (!this._unloaded && (this.config.themeMode === "auto" || this.config.skin === SYSTEM_SKIN_KEY)) this.applyTheme();
+        }, ms));
 
         // 天气定时刷新（缓存 30 分钟；每分钟轻量检查一次，设置页编辑时不打扰）
         this._wxTimer = setInterval(() => {
@@ -2351,21 +3029,11 @@ class SwcHomepage extends Plugin {
         document.addEventListener("click", this._onTabClick, true);
 
         // 首次启用：等布局就绪后自动打开主页；之后按设置里的「打开思源时进入主页」
-        const scheduleLaunch = () => {
-            if (this._launchScheduled) return;
-            this._launchScheduled = true;
-            this._launchTimer = setTimeout(() => {
-                this._launchTimer = null;
-                if (this._unloaded) return;
-                if (!this._firstRun && !this.config.openOnLaunch) return;
-                this.openHomepage();
-            }, 550);
-        };
-        this.onLayoutReady = scheduleLaunch;
+        if (this._layoutReadyFired) this._scheduleLaunch();
         // 兜底：某些版本不会回调 onLayoutReady 时，布局就绪后也能自动进入
         this._launchFallback = setTimeout(() => {
             if (this._unloaded || this._launchScheduled) return;
-            if (document.querySelector(".layout__center") || document.querySelector(".layout")) scheduleLaunch();
+            if (document.querySelector(".layout__center") || document.querySelector(".layout")) this._scheduleLaunch();
         }, 3000);
     }
 
@@ -2445,6 +3113,9 @@ class SwcHomepage extends Plugin {
     saveCountdowns() {
         return this.saveData(COUNTDOWNS_FILE, this.countdowns).catch(() => { /* ignore */ });
     }
+    saveMovies() {
+        return this.saveData(MOVIES_FILE, this.movies).catch(() => { /* ignore */ });
+    }
 
     /* 记住文档上次被打开的时间（常用文档里用来提示「多少天没打开」） */
     markSeen(id) {
@@ -2470,6 +3141,9 @@ class SwcHomepage extends Plugin {
         root.setAttribute("data-swh-dark", dark ? "1" : "0");
         if (skin.system) applySystemSkinVars(dark);
         else applySkinVars(skin, dark);
+        try {
+            localStorage.setItem("swc-homepage-theme-v1", JSON.stringify({ skin: skin.key, dark: !!dark }));
+        } catch (e) { /* ignore */ }
         return dark;
     }
 
@@ -3163,6 +3837,10 @@ class SwcHomepage extends Plugin {
         if (this._seenTimer) { clearTimeout(this._seenTimer); this._seenTimer = null; this.saveSeen(); }
         clearTimeout(this._launchTimer);
         clearInterval(this._themeTimer);
+        if (this._themeObs) { this._themeObs.disconnect(); this._themeObs = null; }
+        (this._themeSettleTimers || []).forEach((t) => clearTimeout(t));
+        this._themeSettleTimers = [];
+        this._pendingMounts = [];
         clearInterval(this._usageTimer);
         clearInterval(this._wxTimer);
         if (this._onWs) this.eventBus.off("ws-main", this._onWs);
@@ -3209,6 +3887,7 @@ class Hub {
             subs: { y: now.getFullYear(), m: now.getMonth(), sort: "date", filter: "all" },
             todo: { filter: "today", date: "today", q: "", imp: false },
             note: { filter: "all", q: "" },
+            movies: { status: "all", type: "all", sort: "updated", q: "" },
             pick: { q: "", items: [], group: "default", mode: "pin", active: 0, loading: false, pending: false }
         };
         this.data = {
@@ -3300,6 +3979,12 @@ class Hub {
         this.detached = true;
         clearTimeout(this._searchTimer);
         clearTimeout(this._pickTimer);
+        clearTimeout(this._dragTimer);
+        this._dragTimer = null;
+        if (this._dragScrollRaf) { cancelAnimationFrame(this._dragScrollRaf); this._dragScrollRaf = 0; }
+        this._dragScroll = null;
+        clearTimeout(this._gallerySpotFadeTimer);
+        this._gallerySpotFadeTimer = null;
         clearInterval(this._clock);
         clearInterval(this._ftimer);
         clearInterval(this._galleryTimer);
@@ -3351,6 +4036,7 @@ class Hub {
             if (t.dataset.noteQ !== undefined) { const ui = this.noteUI(); ui.q = t.value; this.refreshNotesPage(); return; }
             if (t.dataset.todoQ !== undefined) { const ui = this.todoUI(); ui.q = t.value; this.refreshTodoPage(); return; }
             if (t.dataset.bmQ !== undefined) { this.ui.bm.q = t.value; this.refreshBookmarksPage(); return; }
+            if (t.dataset.movQ !== undefined) { this.moviesUI().q = t.value; this.refreshMoviesPage(); return; }
             if (t.dataset.set) this.onSettingInput(t);
         };
         this._onChange = (e) => {
@@ -3390,6 +4076,11 @@ class Hub {
             if (draft && !e.isComposing && e.keyCode !== 229 && e.key === "Enter" && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
                 this.addNote();
+                return;
+            }
+            if (t && t.dataset && t.dataset.movDbq !== undefined && !e.isComposing && e.keyCode !== 229 && e.key === "Enter") {
+                e.preventDefault();
+                this.searchDoubanInModal();
                 return;
             }
             if (t && t.dataset && t.dataset.draft === "todo" && e.key === "Enter") {
@@ -3516,7 +4207,7 @@ class Hub {
 
         this._onImgErr = (e) => {
             const img = e.target;
-            if (img && img.classList && (img.classList.contains("swh-bm__fav") || img.classList.contains("swh-rbook__img"))) img.classList.add("is-bad");
+            if (img && img.classList && (img.classList.contains("swh-bm__fav") || img.classList.contains("swh-rbook__img") || img.classList.contains("swh-mov__img"))) img.classList.add("is-bad");
         };
         this.el.addEventListener("click", this._onClick);
         this.el.addEventListener("error", this._onImgErr, true);
@@ -3694,7 +4385,7 @@ class Hub {
 
     go(page) {
         if (!page) return;
-        if ((page === "subscriptions" || page === "assets") && this.plugin.cardLocked(page)) {
+        if ((page === "subscriptions" || page === "assets" || page === "movies") && this.plugin.cardLocked(page)) {
             this.openLicense(page);
             return;
         }
@@ -4330,6 +5021,8 @@ class Hub {
         const keepBody = oldBody ? [oldBody.scrollTop, oldBody.scrollLeft] : null;
         const keepRail = oldRail ? [oldRail.scrollTop, oldRail.scrollLeft] : null;
         this.el.innerHTML = this.shellHTML();
+        // 先完成双列瀑布流高度计算，再恢复滚动位置，避免高度变化导致页面上跳
+        this.syncCardsMasonry();
         const newRoot = this.el.querySelector(".swh-root");
         if (newRoot && keepRoot) { newRoot.scrollTop = keepRoot[0]; newRoot.scrollLeft = keepRoot[1]; }
         const newBody = this.el.querySelector(".swh-body");
@@ -4345,7 +5038,6 @@ class Hub {
         }
         this.syncSearchPop();
         this.startGallerySpot();
-        this.syncCardsMasonry();
         this.scheduleScrollMark();
     }
 
@@ -4379,17 +5071,41 @@ class Hub {
         const cards = Array.from(grid.querySelectorAll(":scope > .swh-card"));
         if (cols < 2) {
             grid.classList.remove("is-masonry");
-            cards.forEach((c) => { c.style.gridRowEnd = ""; });
+            cards.forEach((c) => {
+                c.style.gridColumn = "";
+                c.style.gridRow = "";
+                c.style.gridRowEnd = "";
+                delete c.dataset.col;
+            });
             return;
         }
         grid.classList.add("is-masonry");
         const rowH = 4;
         const vGap = 22;
+        const cardCols = (this.plugin.config && this.plugin.config.cardCols) || {};
+        let row1 = 1;
+        let row2 = 1;
         cards.forEach((c) => {
+            const key = c.dataset.card || "";
+            const isWide = c.classList.contains("swh-card--wide");
             const h = c.getBoundingClientRect().height;
-            if (h > 0) {
-                const span = Math.ceil((h + vGap) / rowH);
-                c.style.gridRowEnd = `span ${span}`;
+            const span = h > 0 ? Math.ceil((h + vGap) / rowH) : 1;
+            if (isWide) {
+                const start = Math.max(row1, row2);
+                c.style.gridColumn = "1 / -1";
+                c.style.gridRow = `${start} / span ${span}`;
+                c.dataset.col = "0";
+                row1 = start + span;
+                row2 = start + span;
+            } else {
+                const pref = (cardCols[key] === 1 || cardCols[key] === 2) ? cardCols[key] : 0;
+                const col = pref || (row1 <= row2 ? 1 : 2);
+                const start = col === 1 ? row1 : row2;
+                c.style.gridColumn = String(col);
+                c.style.gridRow = `${start} / span ${span}`;
+                c.dataset.col = String(col);
+                if (col === 1) row1 = start + span;
+                else row2 = start + span;
             }
         });
     }
@@ -4481,6 +5197,9 @@ class Hub {
     }
 
     shellHTML() {
+        if ((this.page === "subscriptions" || this.page === "assets" || this.page === "movies") && this.plugin.cardLocked(this.page)) {
+            this.page = "home";
+        }
         const cfg = this.plugin.config;
         const cardState = this.getCardState();
         const isDock = this.viewScope === "dock";
@@ -4546,7 +5265,7 @@ class Hub {
         <kbd class="swh-search__kbd">${esc(kbdText())}</kbd>
     </div>
     <div class="swh-tbgroup" role="group" aria-label="顶栏操作">
-        <button type="button" class="swh-ibtn" data-act="refresh" title="刷新数据" aria-label="刷新数据">${ICON.refresh}</button>
+        <button type="button" class="swh-ibtn" data-act="layout-open" title="页面布局" aria-label="页面布局">${ICON.layout}</button>
         <button type="button" class="swh-ibtn" data-act="appearance" title="外观：夜间模式与皮肤" aria-label="外观">${ICON.palette}</button>
     </div>
 </div>`;
@@ -4558,7 +5277,7 @@ class Hub {
         const hidden = cfg.hiddenNav || [];
         const items = [{ key: "home", label: NAV_META.home.label }];
         order.forEach((k) => {
-            if (!hidden.includes(k) && !((k === "subscriptions" || k === "assets") && this.plugin.cardLocked(k))) items.push({ key: k, label: NAV_META[k].label });
+            if (!hidden.includes(k) && !((k === "subscriptions" || k === "assets" || k === "movies") && this.plugin.cardLocked(k))) items.push({ key: k, label: NAV_META[k].label });
         });
         items.push({ key: "settings", label: NAV_META.settings.label });
         return items;
@@ -4594,6 +5313,9 @@ class Hub {
         } else if (this.page === "assets") {
             title = "我的装备";
             sub = this.assetsSubText();
+        } else if (this.page === "movies") {
+            title = "影视库";
+            sub = this.moviesSubText();
         } else if (this.page === "settings") {
             title = "设置";
             sub = this.viewScope === "dock" ? "外观、天气与卡片偏好，改完自动保存" : "外观、卡片与记录偏好，改完自动保存";
@@ -4619,6 +5341,10 @@ class Hub {
         if (this.page === "assets") {
             if (this.plugin.cardLocked("assets")) { this.page = "home"; return this.homeHTML(); }
             return this.assetsPageHTML();
+        }
+        if (this.page === "movies") {
+            if (this.plugin.cardLocked("movies")) { this.page = "home"; return this.homeHTML(); }
+            return this.moviesPageHTML();
         }
         if (this.page === "settings") return this.settingsHTML();
         return this.homeHTML();
@@ -4646,7 +5372,8 @@ class Hub {
             subscriptions: () => this.cardSubscriptionsHTML(),
             templates: () => this.cardTemplatesHTML(),
             assets: () => this.cardAssetsHTML(),
-            habits: () => this.cardHabitsHTML()
+            habits: () => this.cardHabitsHTML(),
+            movies: () => this.cardMoviesHTML()
         };
         const order = cardState.cardOrder;
         const wide = cfg.wideCards || [];
@@ -4787,7 +5514,13 @@ class Hub {
             const shown = photos.slice(0, 16);
             inner = `<div class="swh-gwall swh-gwall--strip">${shown.map((p, i) => ph(p, "swh-gph--film", i + 1)).join("")}</div>`;
         } else if (style === "spotlight") {
-            const first = photos[0];
+            if (this._gallerySpotAlbum !== picked) {
+                this._gallerySpotAlbum = picked;
+                this._gallerySpotIdx = 0;
+            }
+            const curIdx = (this._gallerySpotIdx >= 0 && this._gallerySpotIdx < photos.length) ? this._gallerySpotIdx : 0;
+            this._gallerySpotIdx = curIdx;
+            const first = photos[curIdx];
             const many = photos.length > 10;
             const spot = `<button type="button" class="swh-gph swh-gph--spot" data-act="gallery-open" data-key="${esc(first.key)}" title="${esc(first.album)} · ${esc(first.name)}" aria-label="查看照片 ${esc(first.name)}">
                     <img class="swh-gspot__img is-on" src="${esc(first.url)}" alt="${esc(first.name)}" decoding="async">
@@ -4799,8 +5532,8 @@ class Hub {
                 ${spot}
                 <button type="button" class="swh-gspot__nav swh-gspot__nav--prev" data-act="gallery-spot" data-dir="-1" title="上一张" aria-label="上一张">${ICON.chevL}</button>
                 <button type="button" class="swh-gspot__nav swh-gspot__nav--next" data-act="gallery-spot" data-dir="1" title="下一张" aria-label="下一张">${ICON.chevR}</button>
-                <span class="swh-gspot__count">1 / ${photos.length}</span>
-                ${many ? "" : `<div class="swh-gspot__dots">${photos.map((p, i) => `<button type="button" class="swh-gspot__dot${i === 0 ? " is-on" : ""}" data-act="gallery-spot" data-idx="${i}" title="第 ${i + 1} 张" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>`}
+                <span class="swh-gspot__count">${curIdx + 1} / ${photos.length}</span>
+                ${many ? "" : `<div class="swh-gspot__dots">${photos.map((p, i) => `<button type="button" class="swh-gspot__dot${i === curIdx ? " is-on" : ""}" data-act="gallery-spot" data-idx="${i}" title="第 ${i + 1} 张" aria-label="第 ${i + 1} 张"></button>`).join("")}</div>`}
             </div>`;
         } else {
             const shown = photos.slice(0, 5);
@@ -6296,7 +7029,815 @@ class Hub {
         showMessage("已删除装备", 1800, "info");
     }
 
-    /* ---------------- 习惯打卡（Pro） ---------------- */
+    /* ---------------- 影音墙（电影 / 剧集 · 豆瓣联动） ---------------- */
+
+    moviesData() {
+        if (!this.plugin.movies) this.plugin.movies = defaultMoviesData();
+        return this.plugin.movies;
+    }
+
+    moviesUI() {
+        if (!this.ui.movies) this.ui.movies = { status: "all", type: "all", sort: "updated", q: "" };
+        return this.ui.movies;
+    }
+
+    moviesSummary() {
+        const items = this.moviesData().items || [];
+        let watching = 0, want = 0, watched = 0, movies = 0, tvs = 0;
+        for (const it of items) {
+            if (it.status === "watching") watching++;
+            else if (it.status === "watched") watched++;
+            else want++;
+            if (it.type === "tv") tvs++;
+            else movies++;
+        }
+        return { total: items.length, watching, want, watched, movies, tvs };
+    }
+
+    moviesSubText() {
+        const s = this.moviesSummary();
+        if (!s.total) return "电影与剧集海报墙 · 支持豆瓣搜索与链接导入";
+        const parts = [];
+        if (s.watching) parts.push(`在看 ${s.watching}`);
+        if (s.want) parts.push(`想看 ${s.want}`);
+        if (s.watched) parts.push(`已看 ${s.watched}`);
+        return `共 ${s.total} 部（${parts.join(" · ")}）`;
+    }
+
+    movieFilteredItems(useSearch) {
+        const ui = this.moviesUI();
+        const items = (this.moviesData().items || []).slice();
+        const q = useSearch ? String(ui.q || "").trim().toLowerCase() : "";
+        const list = items.filter((it) => {
+            if (ui.status !== "all" && it.status !== ui.status) return false;
+            if (ui.type !== "all" && it.type !== ui.type) return false;
+            if (q) {
+                const hay = `${it.title} ${it.originalTitle} ${it.year} ${it.genres} ${it.note}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+        const sort = ui.sort || "updated";
+        if (sort === "douban") {
+            list.sort((a, b) => (b.doubanScore || 0) - (a.doubanScore || 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+        } else if (sort === "my") {
+            list.sort((a, b) => (b.myRating || 0) - (a.myRating || 0) || (b.doubanScore || 0) - (a.doubanScore || 0));
+        } else if (sort === "year") {
+            list.sort((a, b) => String(b.year || "").localeCompare(String(a.year || "")) || (b.updatedAt || 0) - (a.updatedAt || 0));
+        } else {
+            const stRank = { watching: 0, want: 1, watched: 2 };
+            list.sort((a, b) => {
+                if (ui.status === "all") {
+                    const ra = stRank[a.status] ?? 9;
+                    const rb = stRank[b.status] ?? 9;
+                    if (ra !== rb) return ra - rb;
+                }
+                return (b.updatedAt || 0) - (a.updatedAt || 0);
+            });
+        }
+        return list;
+    }
+
+    moviePosterTileHTML(it) {
+        const hue = moviePosterHue(it.title);
+        const stLabel = it.status === "watching" ? "在看" : (it.status === "watched" ? "已看" : "想看");
+        const isTv = it.type === "tv";
+        const epPct = isTv && it.epTotal > 0 ? Math.min(100, Math.round((it.epCur / it.epTotal) * 100)) : 0;
+        const stars = it.myRating > 0 ? "★".repeat(it.myRating) : "";
+        const tipParts = [it.title];
+        if (it.year) tipParts.push(it.year);
+        if (it.doubanScore) tipParts.push(`豆瓣 ${it.doubanScore.toFixed(1)}`);
+        if (isTv && (it.epCur || it.epTotal)) tipParts.push(`第 ${it.epCur}${it.epTotal ? `/${it.epTotal}` : ""} 集`);
+        if (it.note) tipParts.push(it.note);
+        return `
+<div class="swh-movcard swh-movcard--${esc(it.status)}" data-act="mov-detail" data-id="${esc(it.id)}" role="button" tabindex="0" title="${esc(tipParts.join(" · "))}">
+    <div class="swh-movcard__poster" style="--mov-hue:${hue}">
+        <div class="swh-mov__ph" aria-hidden="true">
+            <span class="swh-mov__phico">${ICON.film}</span>
+            <span class="swh-mov__phtitle">${esc(it.title)}</span>
+            ${it.year ? `<span class="swh-mov__phyear">${esc(it.year)}</span>` : ""}
+        </div>
+        ${it.poster ? `<img class="swh-mov__img" src="${esc(it.poster)}" alt="${esc(it.title)}" referrerpolicy="no-referrer" loading="lazy">` : ""}
+        <div class="swh-movcard__top">
+            ${it.doubanScore ? `<span class="swh-movcard__score" title="豆瓣评分"><i>豆</i>${it.doubanScore.toFixed(1)}</span>` : `<span></span>`}
+            <span class="swh-movcard__badge is-${esc(it.status)}">${isTv && it.status !== "watching" ? "剧集" : stLabel}</span>
+        </div>
+        <div class="swh-movcard__scrim">
+            <div class="swh-movcard__title">${esc(it.title)}</div>
+            <div class="swh-movcard__meta">
+                ${it.year ? `<span>${esc(it.year)}</span>` : ""}
+                ${isTv ? `<span>剧集</span>` : ""}
+                ${stars ? `<span class="swh-movcard__stars">${stars}</span>` : ""}
+            </div>
+            ${isTv && it.status === "watching" ? `
+            <div class="swh-movcard__ep">
+                <span class="swh-movcard__eptx">${it.epTotal ? `${it.epCur}/${it.epTotal}集` : `第${it.epCur}集`}</span>
+                <button type="button" class="swh-movcard__epbtn" data-act="mov-ep-inc" data-id="${esc(it.id)}" title="进度 +1 集">+1</button>
+            </div>
+            ${it.epTotal > 0 ? `<div class="swh-movcard__bar"><i style="width:${epPct}%"></i></div>` : ""}` : ""}
+        </div>
+    </div>
+</div>`;
+    }
+
+    cardMoviesHTML() {
+        const ui = this.moviesUI();
+        const s = this.moviesSummary();
+        const allFiltered = this.movieFilteredItems(false);
+        const isWide = (this.plugin.config.wideCards || []).includes("movies");
+        const limit = isWide ? 14 : 8;
+        const shown = allFiltered.slice(0, limit);
+        const tabs = [
+            { k: "all", l: "全部", n: s.total },
+            { k: "watching", l: "在看", n: s.watching },
+            { k: "want", l: "想看", n: s.want },
+            { k: "watched", l: "已看", n: s.watched }
+        ];
+        const filterBar = s.total ? `
+<div class="swh-movbar">
+    <div class="swh-movbar__pills">
+        ${tabs.map((t) => `<button type="button" class="swh-movpill${ui.status === t.k ? " is-on" : ""}" data-act="mov-status-filter" data-val="${t.k}">${t.l}${t.n ? `<i>${t.n}</i>` : ""}</button>`).join("")}
+    </div>
+    <div class="swh-movbar__types">
+        ${[{ k: "all", l: "全部" }, { k: "movie", l: "电影" }, { k: "tv", l: "剧集" }].map((tp) => `<button type="button" class="swh-movtype${ui.type === tp.k ? " is-on" : ""}" data-act="mov-type-filter" data-val="${tp.k}">${tp.l}</button>`).join("")}
+    </div>
+</div>` : "";
+        let body = "";
+        if (!s.total) {
+            body = `
+<div class="swh-emptybox">
+    <div class="swh-emptybox__tx"><b>还没有收藏电影或剧集</b><span>支持搜片名或粘贴豆瓣链接一键导入海报与评分</span></div>
+    <button type="button" class="swh-btn swh-btn--mini" data-act="mov-add">${ICON.plus}<span>豆瓣导入</span></button>
+</div>`;
+        } else if (!shown.length) {
+            body = `${filterBar}<div class="swh-movempty">当前筛选下还没有影片</div>`;
+        } else {
+            body = `${filterBar}<div class="swh-movwall">${shown.map((it) => this.moviePosterTileHTML(it)).join("")}</div>${allFiltered.length > limit ? `<button type="button" class="swh-movmore" data-act="mov-open-page">查看全部 ${allFiltered.length} 部作品 →</button>` : ""}`;
+        }
+        return `
+<section class="swh-card" data-card="movies">
+    <div class="swh-card__head">
+        ${this.gripHTML("movies")}
+        <span class="swh-card__ico">${ICON.film}</span>
+        <div class="swh-card__titles"><span class="swh-card__title">影视库</span><span class="swh-card__sub">${esc(this.moviesSubText())}</span></div>
+        <div class="swh-card__ops">
+            <button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="mov-open-page">全部</button>
+            <button type="button" class="swh-btn swh-btn--mini" data-act="mov-add">${ICON.plus}<span>添加</span></button>
+        </div>
+    </div>
+    ${body}
+</section>`;
+    }
+
+    moviesPageListHTML() {
+        const list = this.movieFilteredItems(true);
+        if (!list.length) {
+            return `<div class="swh-emptybox">
+                <div class="swh-emptybox__tx"><b>没有找到匹配的电影或剧集</b><span>试试切换筛选条件，或直接从豆瓣搜索导入</span></div>
+                <button type="button" class="swh-btn swh-btn--mini" data-act="mov-add">${ICON.plus}<span>豆瓣导入</span></button>
+            </div>`;
+        }
+        return `<div class="swh-movwall swh-movwall--page">${list.map((it) => this.moviePosterTileHTML(it)).join("")}</div>`;
+    }
+
+    moviesPageHTML() {
+        const ui = this.moviesUI();
+        const s = this.moviesSummary();
+        const sortLabel = ui.sort === "douban" ? "按豆瓣评分" : (ui.sort === "my" ? "按我的评分" : (ui.sort === "year" ? "按年份" : "按最近更新"));
+        const stTabs = [
+            { k: "all", l: `全部 ${s.total}` },
+            { k: "watching", l: `在看 ${s.watching}` },
+            { k: "want", l: `想看 ${s.want}` },
+            { k: "watched", l: `已看 ${s.watched}` }
+        ];
+        return `
+<div class="swh-page swh-moviespage">
+    <div class="swh-movpage__bar">
+        <div class="swh-movbar__pills">
+            ${stTabs.map((t) => `<button type="button" class="swh-movpill${ui.status === t.k ? " is-on" : ""}" data-act="mov-status-filter" data-val="${t.k}">${t.l}</button>`).join("")}
+        </div>
+        <div class="swh-movbar__types">
+            ${[{ k: "all", l: "全部" }, { k: "movie", l: "电影" }, { k: "tv", l: "剧集" }].map((tp) => `<button type="button" class="swh-movtype${ui.type === tp.k ? " is-on" : ""}" data-act="mov-type-filter" data-val="${tp.k}">${tp.l}</button>`).join("")}
+        </div>
+        <div class="swh-movpage__right">
+            <input type="search" class="swh-movpage__q" data-mov-q value="${esc(ui.q || "")}" placeholder="筛选片名、类型或短评...">
+            <button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="mov-sort">${sortLabel}</button>
+            <button type="button" class="swh-btn swh-btn--mini" data-act="mov-add">${ICON.plus}<span>豆瓣导入</span></button>
+        </div>
+    </div>
+    <div data-mov-list>${this.moviesPageListHTML()}</div>
+</div>`;
+    }
+
+    refreshMoviesPage() {
+        if (!this.el || this.page !== "movies") return;
+        const wrap = this.el.querySelector("[data-mov-list]");
+        if (wrap) wrap.innerHTML = this.moviesPageListHTML();
+    }
+
+    openMovieDetailModal(id) {
+        const it = (this.moviesData().items || []).find((x) => x.id === id);
+        if (!it) return;
+        const hue = moviePosterHue(it.title);
+        const isTv = it.type === "tv";
+        const epPct = isTv && it.epTotal > 0 ? Math.min(100, Math.round((it.epCur / it.epTotal) * 100)) : 0;
+        const statusBtns = MOVIE_STATUS_LIST.map((s) => `<button type="button" class="swh-cform__chip${it.status === s.key ? " is-on" : ""}" data-act="mov-quick-status" data-id="${esc(it.id)}" data-val="${s.key}">${s.label}</button>`).join("");
+        const starsBtns = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="swh-movstar${it.myRating >= n ? " is-on" : ""}" data-act="mov-quick-rate" data-id="${esc(it.id)}" data-val="${n}" title="${n} 星">${it.myRating >= n ? ICON.starFill : ICON.star}</button>`).join("");
+
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">${esc(it.title)}</div>
+        <div class="swh-modal__sub">${esc([it.originalTitle, it.year, isTv ? "剧集" : "电影", it.genres].filter(Boolean).join(" · ") || "影视详情")}</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-movdetail">
+    <div class="swh-movdetail__poster" style="--mov-hue:${hue}">
+        <div class="swh-mov__ph" aria-hidden="true">
+            <span class="swh-mov__phico">${ICON.film}</span>
+            <span class="swh-mov__phtitle">${esc(it.title)}</span>
+        </div>
+        ${it.poster ? `<img class="swh-mov__img" src="${esc(it.poster)}" alt="${esc(it.title)}" referrerpolicy="no-referrer">` : ""}
+    </div>
+    <div class="swh-movdetail__info">
+        <div class="swh-movdetail__scores">
+            ${it.doubanScore ? `<span class="swh-movdetail__dbscore">豆瓣 <b>${it.doubanScore.toFixed(1)}</b></span>` : `<span class="swh-movdetail__dbscore is-none">暂无豆瓣评分</span>`}
+            ${it.doubanUrl ? `<button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="mov-open-db" data-url="${esc(it.doubanUrl)}">${ICON.external}<span>豆瓣主页</span></button>` : ""}
+            ${it.doubanId ? `<button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="mov-sync-db" data-id="${esc(it.id)}" title="从豆瓣重新同步评分、海报、集数与高赞短评">${ICON.refresh}<span>同步</span></button>` : ""}
+        </div>
+        <div class="swh-movdetail__row">
+            <span class="swh-movdetail__lbl">观影状态</span>
+            <div class="swh-cform__chips">${statusBtns}</div>
+        </div>
+        <div class="swh-movdetail__row">
+            <span class="swh-movdetail__lbl">我的评分</span>
+            <div class="swh-movstars">${starsBtns}${it.myRating ? `<span class="swh-movstars__tx">${it.myRating} / 5</span>` : `<span class="swh-movstars__tx">未打分</span>`}</div>
+        </div>
+        ${isTv ? `
+        <div class="swh-movdetail__row">
+            <span class="swh-movdetail__lbl">追剧进度</span>
+            <div class="swh-movdetail__ep">
+                <button type="button" class="swh-btn swh-btn--mini swh-btn--ghost" data-act="mov-ep-dec" data-id="${esc(it.id)}">−1 集</button>
+                <span class="swh-movdetail__eptx">第 <b>${it.epCur}</b>${it.epTotal ? ` / ${it.epTotal}` : ""} 集</span>
+                <button type="button" class="swh-btn swh-btn--mini" data-act="mov-ep-inc" data-id="${esc(it.id)}">+1 集</button>
+            </div>
+            ${it.epTotal > 0 ? `<div class="swh-movdetail__bar"><i style="width:${epPct}%"></i></div>` : ""}
+        </div>` : ""}
+        <div class="swh-movdetail__row">
+            <div class="swh-movdetail__lblrow">
+                <span class="swh-movdetail__lbl">短评 / 笔记</span>
+                ${it.doubanId && !it.doubanComment ? `<button type="button" class="swh-movdetail__dbpull" data-act="mov-sync-db" data-id="${esc(it.id)}">摘取豆瓣高赞短评</button>` : ""}
+            </div>
+            ${it.note ? `<div class="swh-movdetail__note">${esc(it.note)}</div>` : ""}
+            ${it.doubanComment ? `
+            <div class="swh-movdetail__dbcmt">
+                <div class="swh-movdetail__dbcmt-head">
+                    <span class="swh-movdetail__dbcmt-tag">豆瓣高赞短评</span>
+                    ${it.doubanCommentAuthor ? `<span class="swh-movdetail__dbcmt-author">${esc(it.doubanCommentAuthor)}</span>` : ""}
+                    ${it.doubanCommentVotes > 0 ? `<span class="swh-movdetail__dbcmt-votes">👍 ${it.doubanCommentVotes}</span>` : ""}
+                </div>
+                <div class="swh-movdetail__dbcmt-body">${esc(it.doubanComment)}</div>
+            </div>` : ""}
+            ${!it.note && !it.doubanComment ? `<div class="swh-movdetail__note"><span class="is-empty">还没有写短评，点下方「编辑」补充${it.doubanId ? "，或点击上方摘取豆瓣热评" : ""}</span></div>` : ""}
+        </div>
+    </div>
+</div>
+<div class="swh-modal__foot">
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="mov-doc" data-id="${esc(it.id)}">${ICON.note}<span>${it.docId ? "打开影评文档" : "新建影评文档"}</span></button>
+        <button type="button" class="swh-btn swh-btn--ghost swh-cform__del" data-act="mov-del" data-id="${esc(it.id)}">删除</button>
+    </div>
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="mov-edit" data-id="${esc(it.id)}">编辑</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="modal-close">完成</button>
+    </div>
+</div>`, "swh-modal__box--md", "movie-detail");
+    }
+
+    openMovieModal(id) {
+        const data = this.moviesData();
+        const editing = !!id;
+        const existing = editing ? (data.items || []).find((x) => x.id === id) : null;
+        if (editing && !existing) return;
+        const draft = existing
+            ? Object.assign({}, existing)
+            : {
+                id: uid("mov"), title: "", originalTitle: "", type: "movie", status: "want",
+                year: "", genres: "", poster: "", doubanId: "", doubanUrl: "",
+                doubanScore: "", myRating: 0, epCur: 0, epTotal: 0, note: "", docId: ""
+            };
+        this._movDraft = {
+            id: draft.id,
+            editing,
+            type: draft.type,
+            status: draft.status,
+            myRating: draft.myRating || 0,
+            doubanComment: draft.doubanComment || "",
+            doubanCommentAuthor: draft.doubanCommentAuthor || "",
+            doubanCommentVotes: draft.doubanCommentVotes || 0,
+            docId: draft.docId || "",
+            results: []
+        };
+        const typeBtns = MOVIE_TYPE_LIST.map((t) => `<button type="button" class="swh-cform__chip${draft.type === t.key ? " is-on" : ""}" data-act="mov-form-type" data-val="${t.key}">${t.label}</button>`).join("");
+        const stBtns = MOVIE_STATUS_LIST.map((s) => `<button type="button" class="swh-cform__chip${draft.status === s.key ? " is-on" : ""}" data-act="mov-form-status" data-val="${s.key}">${s.label}</button>`).join("");
+        const starBtns = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="swh-movstar${(draft.myRating || 0) >= n ? " is-on" : ""}" data-act="mov-form-rate" data-val="${n}" title="${n} 星">${(draft.myRating || 0) >= n ? ICON.starFill : ICON.star}</button>`).join("");
+
+        this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">${editing ? "编辑影片" : "添加电影 / 剧集"}</div>
+        <div class="swh-modal__sub">搜片名或粘贴豆瓣链接，自动抓取海报、评分、类型与集数</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-movdb">
+    <div class="swh-movdb__bar">
+        <input type="text" class="swh-movdb__in" data-mov-dbq placeholder="搜豆瓣片名（如：星际穿越），或粘贴豆瓣链接 / ID..." autocomplete="off">
+        <button type="button" class="swh-btn swh-btn--mini swh-btn--primary" data-act="mov-db-search">${ICON.search}<span>豆瓣抓取</span></button>
+    </div>
+    <div class="swh-movdb__msg" data-mov-dbmsg></div>
+    <div class="swh-movdb__list" data-mov-dblist></div>
+</div>
+<div class="swh-cform">
+    <div class="swh-cform__row2">
+        <div class="swh-cform__field"><span>类型</span><div class="swh-cform__chips">${typeBtns}</div></div>
+        <div class="swh-cform__field"><span>状态</span><div class="swh-cform__chips">${stBtns}</div></div>
+    </div>
+    <div class="swh-cform__row2">
+        <label class="swh-cform__field"><span>中文片名</span><input type="text" data-mov-f="title" value="${esc(draft.title)}" maxlength="80" placeholder="如：千与千寻"></label>
+        <label class="swh-cform__field"><span>原名 / 副标题（可选）</span><input type="text" data-mov-f="originalTitle" value="${esc(draft.originalTitle)}" maxlength="100" placeholder="如：Spirited Away"></label>
+    </div>
+    <div class="swh-cform__row3">
+        <label class="swh-cform__field"><span>年份</span><input type="text" data-mov-f="year" value="${esc(draft.year)}" maxlength="4" placeholder="2024"></label>
+        <label class="swh-cform__field"><span>豆瓣评分</span><input type="number" step="0.1" min="0" max="10" data-mov-f="doubanScore" value="${draft.doubanScore ? esc(draft.doubanScore) : ""}" placeholder="如：9.4"></label>
+        <div class="swh-cform__field"><span>我的评分</span><div class="swh-movstars swh-movstars--form" data-mov-stars>${starBtns}</div></div>
+    </div>
+    <div class="swh-cform__row2${draft.type === "tv" ? "" : " is-hide"}" data-mov-eprow>
+        <label class="swh-cform__field"><span>已看集数</span><input type="number" min="0" max="9999" data-mov-f="epCur" value="${esc(draft.epCur || 0)}"></label>
+        <label class="swh-cform__field"><span>总集数（0 表示未知）</span><input type="number" min="0" max="9999" data-mov-f="epTotal" value="${esc(draft.epTotal || 0)}"></label>
+    </div>
+    <div class="swh-cform__row2">
+        <label class="swh-cform__field"><span>类型标签</span><input type="text" data-mov-f="genres" value="${esc(draft.genres)}" maxlength="60" placeholder="剧情 / 科幻 / 悬疑"></label>
+        <label class="swh-cform__field"><span>豆瓣链接（可选）</span><input type="text" data-mov-f="doubanUrl" value="${esc(draft.doubanUrl)}" placeholder="https://movie.douban.com/subject/..."></label>
+    </div>
+    <label class="swh-cform__field"><span>海报图片地址</span><input type="text" data-mov-f="poster" value="${esc(draft.poster)}" placeholder="豆瓣抓取自动填入，也可贴任意图片链接"></label>
+    <label class="swh-cform__field"><span>短评 / 观后感（可选）</span><input type="text" data-mov-f="note" value="${esc(draft.note)}" maxlength="300" placeholder="记录一句印象深刻的台词或观影感受"></label>
+</div>
+<div class="swh-modal__foot">
+    ${editing ? `<button type="button" class="swh-btn swh-btn--ghost swh-cform__del" data-act="mov-del" data-id="${esc(draft.id)}">删除</button>` : `<span class="swh-modal__hint">数据保存在本地 movies.json</span>`}
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--ghost" data-act="modal-close">取消</button>
+        <button type="button" class="swh-btn swh-btn--primary" data-act="mov-save">保存</button>
+    </div>
+</div>`, "swh-modal__box--md", "movie-form");
+    }
+
+    fillMovieModalFields(info) {
+        const box = this.modalEl;
+        if (!box || !info) return;
+        const set = (k, v) => {
+            if (v === undefined || v === null || v === "") return;
+            const el = box.querySelector(`[data-mov-f="${k}"]`);
+            if (el) el.value = String(v);
+        };
+        set("title", info.title);
+        set("originalTitle", info.originalTitle);
+        set("year", info.year);
+        set("genres", info.genres);
+        set("poster", info.poster);
+        set("doubanUrl", info.doubanUrl);
+        if (info.doubanScore) set("doubanScore", info.doubanScore);
+        if (info.epTotal) set("epTotal", info.epTotal);
+        if (info.doubanComment && this._movDraft) {
+            this._movDraft.doubanComment = String(info.doubanComment).trim().slice(0, 400);
+            this._movDraft.doubanCommentAuthor = String(info.doubanCommentAuthor || "").trim().slice(0, 60);
+            this._movDraft.doubanCommentVotes = Math.max(0, Math.round(Number(info.doubanCommentVotes) || 0));
+        }
+        if (info.type && this._movDraft) {
+            this._movDraft.type = info.type === "tv" ? "tv" : "movie";
+            box.querySelectorAll('[data-act="mov-form-type"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === this._movDraft.type));
+            const epRow = box.querySelector("[data-mov-eprow]");
+            if (epRow) epRow.classList.toggle("is-hide", this._movDraft.type !== "tv");
+        }
+    }
+
+    loadDoubanSearchThumbs(box, items) {
+        items.forEach((it, i) => {
+            if (!it || !it.poster) return;
+            doubanPosterToDataUrl(it.poster).then((dataUrl) => {
+                if (!dataUrl || !this.modalEl || this.modalEl !== box) return;
+                const wrap = box.querySelector(`[data-db-thumb="${i}"]`);
+                if (!wrap) return;
+                let img = wrap.querySelector("img");
+                if (!img) {
+                    img = document.createElement("img");
+                    img.className = "swh-mov__img";
+                    img.alt = "";
+                    wrap.appendChild(img);
+                }
+                img.classList.remove("is-bad");
+                img.src = dataUrl;
+            }).catch(() => {});
+        });
+    }
+
+    async searchDoubanInModal() {
+        const box = this.modalEl;
+        if (!box || !this._movDraft) return;
+        const inp = box.querySelector("[data-mov-dbq]");
+        const msg = box.querySelector("[data-mov-dbmsg]");
+        const listEl = box.querySelector("[data-mov-dblist]");
+        const q = inp ? String(inp.value || "").trim() : "";
+        if (!q) {
+            if (msg) msg.textContent = "请输入片名，或粘贴豆瓣电影链接 / ID";
+            return;
+        }
+        if (msg) msg.textContent = "正在从豆瓣获取信息...";
+        if (listEl) listEl.innerHTML = "";
+        try {
+            const items = await doubanSearch(q);
+            if (!this.modalEl || this.modalEl !== box) return;
+            this._movDraft.results = items;
+            if (!items.length) {
+                if (msg) msg.textContent = "豆瓣没有找到相关条目，可换关键词或手动填写";
+                return;
+            }
+            if (items.length === 1 && parseDoubanId(q)) {
+                const one = items[0];
+                this.fillMovieModalFields(one);
+                if (msg) msg.textContent = `已导入「${one.title}」${one.doubanScore ? `（豆瓣 ${one.doubanScore.toFixed(1)}）` : ""}，正在保存海报到本地...`;
+                if (one.poster) {
+                    const cached = await cacheMoviePoster(one.poster, one.doubanId || this._movDraft.id);
+                    if (this.modalEl === box && cached) {
+                        const pEl = box.querySelector('[data-mov-f="poster"]');
+                        if (pEl) pEl.value = cached;
+                        if (msg) msg.textContent = `已从豆瓣导入「${one.title}」${one.doubanScore ? ` · 豆瓣 ${one.doubanScore.toFixed(1)}` : ""} · 海报已缓存本地`;
+                    }
+                }
+                return;
+            }
+            if (msg) msg.textContent = `找到 ${items.length} 条豆瓣结果，点击即可自动填入海报与评分：`;
+            if (listEl) {
+                listEl.innerHTML = items.map((it, i) => `
+<button type="button" class="swh-movdb__item" data-act="mov-db-pick" data-idx="${i}">
+    <span class="swh-movdb__thumb" data-db-thumb="${i}" style="--mov-hue:${moviePosterHue(it.title)}">
+        ${ICON.film}
+    </span>
+    <span class="swh-movdb__meta">
+        <b>${esc(it.title)}</b>
+        <i>${esc([it.year, it.type === "tv" ? "剧集" : "电影", it.originalTitle].filter(Boolean).join(" · "))}</i>
+    </span>
+    <span class="swh-movdb__use">填入</span>
+</button>`).join("");
+                this.loadDoubanSearchThumbs(box, items);
+            }
+        } catch (err) {
+            if (msg) msg.textContent = (err && err.message) ? err.message : "豆瓣抓取失败，请稍后重试或手动填写";
+        }
+    }
+
+    async pickDoubanResult(idx) {
+        const box = this.modalEl;
+        if (!box || !this._movDraft) return;
+        const item = (this._movDraft.results || [])[idx];
+        if (!item) return;
+        this.fillMovieModalFields(item);
+        const msg = box.querySelector("[data-mov-dbmsg]");
+        const listEl = box.querySelector("[data-mov-dblist]");
+        if (listEl) listEl.innerHTML = "";
+        if (msg) msg.textContent = `已填入「${item.title}」，正在同步豆瓣评分并缓存海报到本地...`;
+        let posterUrl = item.poster || "";
+        let finalTitle = item.title;
+        let finalScore = item.doubanScore || 0;
+        let finalEp = item.epTotal || 0;
+        if (item.doubanId) {
+            try {
+                const detail = await doubanFetchSubject(item.doubanId);
+                if (!this.modalEl || this.modalEl !== box) return;
+                this.fillMovieModalFields(detail);
+                if (detail.poster) posterUrl = detail.poster;
+                if (detail.title) finalTitle = detail.title;
+                if (detail.doubanScore) finalScore = detail.doubanScore;
+                if (detail.epTotal) finalEp = detail.epTotal;
+            } catch (e) { /* keep suggest fields */ }
+        }
+        if (posterUrl) {
+            const cached = await cacheMoviePoster(posterUrl, item.doubanId || this._movDraft.id);
+            if (this.modalEl === box && cached) {
+                const pEl = box.querySelector('[data-mov-f="poster"]');
+                if (pEl) pEl.value = cached;
+            }
+        }
+        if (msg && this.modalEl === box) {
+            msg.textContent = `已同步「${finalTitle}」${finalScore ? ` · 豆瓣 ${finalScore.toFixed(1)}` : ""}${finalEp ? ` · 共 ${finalEp} 集` : ""} · 海报已缓存本地`;
+        }
+    }
+
+    async refreshMovieFromDouban(id) {
+        const data = this.moviesData();
+        const it = (data.items || []).find((x) => x.id === id);
+        if (!it || !it.doubanId) return;
+        showMessage("正在同步豆瓣评分、海报与高赞短评...", 1800, "info");
+        try {
+            const detail = await doubanFetchSubject(it.doubanId);
+            if (detail.poster) it.poster = await cacheMoviePoster(detail.poster, it.doubanId || it.id);
+            if (detail.doubanScore) it.doubanScore = detail.doubanScore;
+            if (detail.genres) it.genres = detail.genres;
+            if (detail.year) it.year = detail.year;
+            if (detail.epTotal) {
+                it.epTotal = detail.epTotal;
+                if (detail.epTotal > 1) it.type = "tv";
+            }
+            if (detail.originalTitle && !it.originalTitle) it.originalTitle = detail.originalTitle;
+            if (detail.doubanComment) {
+                it.doubanComment = detail.doubanComment;
+                it.doubanCommentAuthor = detail.doubanCommentAuthor || "";
+                it.doubanCommentVotes = detail.doubanCommentVotes || 0;
+            }
+            it.updatedAt = Date.now();
+            this.plugin.saveMovies();
+            this.refreshAllMoviesViews(null);
+            if (this.modalEl && this._modalKey === "movie-detail") this.openMovieDetailModal(id);
+            showMessage(`已同步「${it.title}」${it.doubanScore ? `（豆瓣 ${it.doubanScore.toFixed(1)}）` : ""}${it.doubanComment ? " · 已摘取高赞短评" : ""}`, 2200, "info");
+        } catch (err) {
+            showMessage((err && err.message) || "同步豆瓣失败", 2600, "error");
+        }
+    }
+
+    async saveMovieFromModal() {
+        const box = this.modalEl;
+        if (!box || !this._movDraft || this._movSaving) return;
+        const val = (k) => {
+            const el = box.querySelector(`[data-mov-f="${k}"]`);
+            return el ? String(el.value || "").trim() : "";
+        };
+        const title = val("title");
+        if (!title) { showMessage("请填写影片名称", 2000, "error"); return; }
+        this._movSaving = true;
+        try {
+            const data = this.moviesData();
+            const prev = (data.items || []).find((x) => x.id === this._movDraft.id);
+            const type = this._movDraft.type === "tv" ? "tv" : "movie";
+            const status = ["watching", "want", "watched"].includes(this._movDraft.status) ? this._movDraft.status : "want";
+            const doubanUrlRaw = val("doubanUrl");
+            const doubanId = parseDoubanId(doubanUrlRaw);
+            const epTotal = type === "tv" ? Math.max(0, Math.min(9999, Math.round(Number(val("epTotal")) || 0))) : 0;
+            const epCur = type === "tv" ? Math.max(0, Math.min(epTotal || 9999, Math.round(Number(val("epCur")) || 0))) : 0;
+            const scoreNum = Number(val("doubanScore"));
+            const doubanScore = Number.isFinite(scoreNum) && scoreNum > 0 ? Math.min(10, Math.round(scoreNum * 10) / 10) : 0;
+            let poster = val("poster").replace(/^http:\/\//i, "https://");
+            if (/^https?:\/\//i.test(poster) && /doubanio\.com/i.test(poster)) {
+                poster = await cacheMoviePoster(poster, doubanId || this._movDraft.id);
+            }
+            const now = Date.now();
+            const item = {
+                id: this._movDraft.id,
+                title: title.slice(0, 80),
+                originalTitle: val("originalTitle").slice(0, 100),
+                type,
+                status,
+                year: val("year").replace(/[^\d]/g, "").slice(0, 4),
+                genres: val("genres").slice(0, 60),
+                poster: isValidPosterUrl(poster) ? poster : "",
+                doubanId,
+                doubanUrl: normalizeMovieUrl(doubanUrlRaw, doubanId),
+                doubanScore,
+                myRating: this._movDraft.myRating || 0,
+                epCur,
+                epTotal,
+                note: val("note").slice(0, 300),
+                doubanComment: (this._movDraft.doubanComment || (prev ? prev.doubanComment : "") || "").slice(0, 400),
+                doubanCommentAuthor: (this._movDraft.doubanCommentAuthor || (prev ? prev.doubanCommentAuthor : "") || "").slice(0, 60),
+                doubanCommentVotes: Math.max(0, Math.round(Number(this._movDraft.doubanCommentVotes || (prev ? prev.doubanCommentVotes : 0)) || 0)),
+                docId: this._movDraft.docId || (prev ? prev.docId : ""),
+                addedAt: prev ? prev.addedAt : now,
+                updatedAt: now
+            };
+            const idx = data.items.findIndex((x) => x.id === item.id);
+            if (idx >= 0) data.items[idx] = item;
+            else data.items.unshift(item);
+            this.plugin.saveMovies();
+            const wasEditing = this._movDraft.editing;
+            this.closeModal();
+            this.refreshAllMoviesViews(null);
+            showMessage(wasEditing ? "影片已更新" : `已添加「${item.title}」`, 1800, "info");
+        } finally {
+            this._movSaving = false;
+        }
+    }
+
+    deleteMovie(id) {
+        const data = this.moviesData();
+        const removed = (data.items || []).find((x) => x.id === id);
+        data.items = (data.items || []).filter((x) => x.id !== id);
+        this.plugin.saveMovies();
+        /* 若该影片使用本地缓存海报且无其他条目引用，顺手清理孤立图片文件 */
+        if (removed && removed.poster && removed.poster.startsWith(MOVIE_POSTER_PREFIX + "/")) {
+            const stillUsed = data.items.some((x) => x.poster === removed.poster);
+            if (!stillUsed) {
+                const fname = removed.poster.slice(MOVIE_POSTER_PREFIX.length + 1);
+                if (fname && !fname.includes("/") && !fname.includes("..")) {
+                    post("/api/file/removeFile", { path: `${MOVIE_POSTER_DIR}/${fname}` }).catch(() => {});
+                }
+            }
+        }
+        this.closeModal();
+        this.refreshAllMoviesViews(null);
+        showMessage("已从影视库移除", 1800, "info");
+    }
+
+    refreshAllMoviesViews(inPlaceEpItem) {
+        const hubs = (this.plugin && this.plugin.hubs) ? this.plugin.hubs : [this];
+        hubs.forEach((h) => {
+            if (h && !h.detached && typeof h.refreshMoviesView === "function") {
+                h.refreshMoviesView(inPlaceEpItem);
+            }
+        });
+    }
+
+    refreshMoviesView(inPlaceEpItem) {
+        if (!this.el) return;
+        if (inPlaceEpItem) {
+            const tile = this.el.querySelector(`.swh-movcard[data-id="${inPlaceEpItem.id}"]`);
+            if (tile) {
+                const tx = tile.querySelector(".swh-movcard__eptx");
+                if (tx) tx.textContent = inPlaceEpItem.epTotal ? `${inPlaceEpItem.epCur}/${inPlaceEpItem.epTotal}集` : `第${inPlaceEpItem.epCur}集`;
+                const bar = tile.querySelector(".swh-movcard__bar i");
+                if (bar && inPlaceEpItem.epTotal > 0) {
+                    bar.style.width = `${Math.min(100, Math.round((inPlaceEpItem.epCur / inPlaceEpItem.epTotal) * 100))}%`;
+                }
+                const tipParts = [inPlaceEpItem.title];
+                if (inPlaceEpItem.year) tipParts.push(inPlaceEpItem.year);
+                if (inPlaceEpItem.doubanScore) tipParts.push(`豆瓣 ${inPlaceEpItem.doubanScore.toFixed(1)}`);
+                if (inPlaceEpItem.type === "tv" && (inPlaceEpItem.epCur || inPlaceEpItem.epTotal)) {
+                    tipParts.push(`第 ${inPlaceEpItem.epCur}${inPlaceEpItem.epTotal ? `/${inPlaceEpItem.epTotal}` : ""} 集`);
+                }
+                if (inPlaceEpItem.note) tipParts.push(inPlaceEpItem.note);
+                tile.title = tipParts.join(" · ");
+                return;
+            }
+        }
+        const body = this.el.querySelector(".swh-body");
+        const prevScroll = body ? body.scrollTop : 0;
+        if (this.page === "home") {
+            const card = this.el.querySelector('section.swh-card[data-card="movies"]');
+            if (card) {
+                const tmp = document.createElement("div");
+                tmp.innerHTML = this.cardMoviesHTML();
+                const fresh = tmp.firstElementChild;
+                if (fresh) {
+                    card.innerHTML = fresh.innerHTML;
+                    if (typeof this.layoutCardsMasonry === "function") this.layoutCardsMasonry();
+                    if (body) body.scrollTop = prevScroll;
+                    return;
+                }
+            }
+        } else if (this.page === "movies") {
+            const page = this.el.querySelector(".swh-moviespage");
+            if (page) {
+                const tmp = document.createElement("div");
+                tmp.innerHTML = this.moviesPageHTML();
+                const fresh = tmp.firstElementChild;
+                if (fresh) {
+                    page.innerHTML = fresh.innerHTML;
+                    const sub = this.el.querySelector(".swh-panel__sub");
+                    if (sub) sub.textContent = this.moviesSubText();
+                    if (body) body.scrollTop = prevScroll;
+                    return;
+                }
+            }
+        }
+        this.render();
+        const bodyAfter = this.el.querySelector(".swh-body");
+        if (bodyAfter) bodyAfter.scrollTop = prevScroll;
+    }
+
+    syncMovieDetailModal(it) {
+        if (!this.modalEl || this._modalKey !== "movie-detail" || !it) return;
+        const box = this.modalEl;
+        box.querySelectorAll('[data-act="mov-quick-status"]').forEach((b) => {
+            b.classList.toggle("is-on", b.dataset.val === it.status);
+        });
+        box.querySelectorAll('[data-act="mov-quick-rate"]').forEach((b) => {
+            const n = Number(b.dataset.val) || 0;
+            const on = (it.myRating || 0) >= n;
+            b.classList.toggle("is-on", on);
+            b.innerHTML = on ? ICON.starFill : ICON.star;
+        });
+        const stx = box.querySelector(".swh-movstars__tx");
+        if (stx) stx.textContent = it.myRating ? `${it.myRating} / 5` : "未打分";
+        const eptx = box.querySelector(".swh-movdetail__eptx");
+        if (eptx) eptx.innerHTML = `第 <b>${it.epCur}</b>${it.epTotal ? ` / ${it.epTotal}` : ""} 集`;
+        const bar = box.querySelector(".swh-movdetail__bar i");
+        if (bar && it.epTotal > 0) {
+            bar.style.width = `${Math.min(100, Math.round((it.epCur / it.epTotal) * 100))}%`;
+        }
+    }
+
+    quickMovieStatus(id, status) {
+        const it = (this.moviesData().items || []).find((x) => x.id === id);
+        if (!it || !["watching", "want", "watched"].includes(status)) return;
+        it.status = status;
+        if (status === "watched" && it.type === "tv" && it.epTotal > 0 && it.epCur < it.epTotal) it.epCur = it.epTotal;
+        it.updatedAt = Date.now();
+        this.plugin.saveMovies();
+        this.refreshAllMoviesViews(null);
+        this.syncMovieDetailModal(it);
+    }
+
+    quickMovieRate(id, rating) {
+        const it = (this.moviesData().items || []).find((x) => x.id === id);
+        if (!it) return;
+        const r = Math.max(0, Math.min(5, Number(rating) || 0));
+        it.myRating = it.myRating === r ? 0 : r;
+        it.updatedAt = Date.now();
+        this.plugin.saveMovies();
+        this.refreshAllMoviesViews(null);
+        this.syncMovieDetailModal(it);
+    }
+
+    quickMovieEp(id, delta) {
+        const it = (this.moviesData().items || []).find((x) => x.id === id);
+        if (!it || it.type !== "tv") return;
+        const prevStatus = it.status;
+        const next = Math.max(0, (it.epCur || 0) + delta);
+        it.epCur = it.epTotal > 0 ? Math.min(it.epTotal, next) : next;
+        let finished = false;
+        if (it.epTotal > 0 && it.epCur >= it.epTotal && it.status !== "watched") {
+            it.status = "watched";
+            finished = true;
+        } else if (delta > 0 && it.status === "want") {
+            it.status = "watching";
+        }
+        it.updatedAt = Date.now();
+        this.plugin.saveMovies();
+        /* 状态未变时只原地更新集数与进度条，避免整页重绘导致滚动条上跳 */
+        this.refreshAllMoviesViews(it.status === prevStatus ? it : null);
+        this.syncMovieDetailModal(it);
+        if (finished) showMessage(`「${it.title}」已追完，自动标记为已看`, 2000, "info");
+    }
+
+    async openOrCreateMovieDoc(id) {
+        const it = (this.moviesData().items || []).find((x) => x.id === id);
+        if (!it) return;
+        if (it.docId) {
+            /* 校验关联文档是否仍存在；若已被用户删除则清空 docId 并重新创建 */
+            let exists = true;
+            try {
+                const info = await post("/api/block/getBlockInfo", { id: it.docId });
+                if (!info || !info.rootID) exists = false;
+            } catch (e) {
+                exists = false;
+            }
+            if (exists) {
+                this.closeModal();
+                this.plugin.openDoc(it.docId);
+                return;
+            }
+            it.docId = "";
+        }
+        const nbs = this.plugin.notebooks && this.plugin.notebooks.length ? this.plugin.notebooks : await this.plugin.loadNotebooks();
+        const box = (this.plugin.config.diaryNotebook && nbs.some((n) => n.id === this.plugin.config.diaryNotebook))
+            ? this.plugin.config.diaryNotebook
+            : (nbs[0] && nbs[0].id);
+        if (!box) {
+            showMessage("未找到可用笔记本，请先打开一个笔记本", 2600, "error");
+            return;
+        }
+        const safeName = it.title.replace(/[\\/:*?"<>|]/g, " ").trim() || "影评笔记";
+        const mdLines = [
+            `# ${it.title}${it.year ? ` (${it.year})` : ""}`,
+            "",
+            it.poster ? `![${it.title}](${it.poster})` : "",
+            `- **类型**：${it.type === "tv" ? "剧集" : "电影"}${it.genres ? ` · ${it.genres}` : ""}`,
+            it.doubanScore ? `- **豆瓣评分**：${it.doubanScore.toFixed(1)}` : "",
+            it.myRating ? `- **我的评分**：${"★".repeat(it.myRating)}` : "",
+            it.doubanUrl ? `- **豆瓣条目**：[${it.title}](${it.doubanUrl})` : "",
+            "",
+            "## 观影短评",
+            it.note || "（在此记录观后感、喜欢的镜头或台词…）"
+        ].filter((x, i, arr) => x !== "" || (i > 0 && arr[i - 1] !== ""));
+        try {
+            const newId = await post("/api/filetree/createDocWithMd", {
+                notebook: box,
+                path: `/影音笔记/${safeName}`,
+                markdown: mdLines.join("\n")
+            });
+            if (!newId || typeof newId !== "string") throw new Error("未返回文档 ID");
+            it.docId = newId;
+            it.updatedAt = Date.now();
+            this.plugin.saveMovies();
+            this.closeModal();
+            this.refreshAllMoviesViews(null);
+            this.plugin.openDoc(newId);
+            showMessage(`已创建影评文档「${safeName}」`, 2000, "info");
+        } catch (err) {
+            showMessage("创建影评文档失败：" + ((err && err.message) || err), 3000, "error");
+        }
+    }
+
+    /* ---------------- 习惯打卡 ---------------- */
 
     habitsData() {
         if (!this.plugin.habits || !Array.isArray(this.plugin.habits.items)) {
@@ -7136,12 +8677,12 @@ class Hub {
     startGallerySpot() {
         clearInterval(this._galleryTimer);
         this._galleryTimer = null;
-        this._gallerySpotIdx = 0;
         const cfg = this.plugin.config;
         if (this.page !== "home" || cfg.galleryStyle !== "spotlight") return;
         if (this.getCardState().has("gallery") || this.plugin.cardLocked("gallery")) return;
         if (this.data.gallery && this.data.gallery.pluginOn === false) return;
         const photos = this.visibleGalleryPhotos();
+        if (!(this._gallerySpotIdx >= 0 && this._gallerySpotIdx < photos.length)) this._gallerySpotIdx = 0;
         if (photos.length < 2) return;
         try {
             if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -7246,7 +8787,7 @@ class Hub {
         const navOrder = normalizeOrder(cfg.navOrder, NAV_MID_KEYS);
         const hiddenNav = cfg.hiddenNav || [];
         const navRowHTML = (k, i) => {
-            const locked = (k === "subscriptions" || k === "assets") && !proInfo;
+            const locked = (k === "subscriptions" || k === "assets" || k === "movies") && !proInfo;
             const off = locked || hiddenNav.includes(k);
             return `
 <div class="swh-toggle swh-navrow${off ? " is-off" : ""}${locked ? " is-locked" : ""}" draggable="true" data-drag="nav" data-id="${k}">
@@ -7386,7 +8927,7 @@ class Hub {
             const locked = PRO_CARD_KEYS.includes(c.key) && !proInfo;
             const off = (c.key === "gallery" && galleryOff) || (c.key === "project" && projectOff) || (c.key === "reader" && readerOff);
             const desc = locked
-                ? `${c.desc}（${["subscriptions", "assets", "habits"].includes(c.key) ? "Pro 功能" : "Pro 联动"}，需激活 Pro 后可用）`
+                ? `${c.desc}（${["subscriptions", "assets", "movies"].includes(c.key) ? "Pro 功能" : "Pro 联动"}，需激活 Pro 后可用）`
                 : (off ? `${c.desc}（当前未启用或未下载）` : c.desc);
             return toggle(c.key, c.label, desc, !hidden.includes(c.key) && !off && !locked, locked || off, locked);
         }).join("")}
@@ -7397,7 +8938,7 @@ class Hub {
 ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
     <div class="swh-optscard__head">
         <span class="swh-optscard__ico">${ICON.heartFill}</span>
-        <div class="swh-optscard__titles"><div class="swh-optscard__title">Pro 授权</div><div class="swh-optscard__sub">「订阅管理」「我的装备」「习惯打卡」「书房」「光影图库」「项目节点」卡片需要激活码；激活后开关与对应页面才会解锁，离线校验、不联网</div></div>
+        <div class="swh-optscard__titles"><div class="swh-optscard__title">Pro 授权</div><div class="swh-optscard__sub">「订阅管理」「我的装备」「影视库」「书房」「光影图库」「项目节点」卡片需要激活码；激活后开关与对应页面才会解锁，离线校验、不联网</div></div>
     </div>
     <div class="swh-procard__row">
         <div class="swh-procard__line">
@@ -7623,33 +9164,40 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
     }
 
     async addNote() {
+        if (this._noteSaving) return;
         const pageMode = this.page === "notes";
         const raw = pageMode ? String(this.draftNotePage || "") : String(this.draftNote || "");
         const text = raw.trim();
         if (!text) { showMessage("先写点什么再记录", 2000, "error"); return; }
-        const p = this.plugin;
-        const item = { id: uid("n"), text: text.slice(0, 2000), ts: Date.now() };
-        p.notes.items.unshift(item);
-        if (p.notes.items.length > 500) p.notes.items.length = 500;
-        await p.saveNotes();
-        if (pageMode) this.draftNotePage = ""; else this.draftNote = "";
-        this.ui.note = this.ui.note || { filter: "all", q: "" };
-        if (pageMode) { this.ui.note.q = ""; this.ui.note.filter = "all"; }
-        const cfg = p.config;
-        if (cfg.noteMode === "append" && cfg.noteDoc && cfg.noteDoc.id) {
-            try {
-                const md = `- ${fmtNoteTime(item.ts)} ${item.text.replace(/\r?\n+/g, " ")}`;
-                await post("/api/block/appendBlock", { dataType: "markdown", data: md, parentID: cfg.noteDoc.id });
-            } catch (e) {
-                showMessage("已记到本地，追加到笔记失败：" + ((e && e.message) || e), 3800, "error");
+        this._noteSaving = true;
+        try {
+            const p = this.plugin;
+            const item = { id: uid("n"), text: text.slice(0, 2000), ts: Date.now() };
+            p.notes.items.unshift(item);
+            if (p.notes.items.length > 500) p.notes.items.length = 500;
+            await p.saveNotes();
+            if (pageMode) this.draftNotePage = ""; else this.draftNote = "";
+            this.ui.note = this.ui.note || { filter: "all", q: "" };
+            if (pageMode) { this.ui.note.q = ""; this.ui.note.filter = "all"; }
+            const cfg = p.config;
+            if (cfg.noteMode === "append" && cfg.noteDoc && cfg.noteDoc.id) {
+                try {
+                    const md = `- ${fmtNoteTime(item.ts)} ${item.text.replace(/\r?\n+/g, " ")}`;
+                    await post("/api/block/appendBlock", { dataType: "markdown", data: md, parentID: cfg.noteDoc.id });
+                } catch (e) {
+                    showMessage("已记到本地，追加到笔记失败：" + ((e && e.message) || e), 3800, "error");
+                }
             }
+            if (this.detached) return;
+            this.render();
+            if (pageMode) {
+                const ta = this.el && this.el.querySelector('[data-draft="note-page"]');
+                if (ta) ta.focus();
+            }
+            showMessage("已记录", 1500);
+        } finally {
+            this._noteSaving = false;
         }
-        this.render();
-        if (pageMode) {
-            const ta = this.el && this.el.querySelector('[data-draft="note-page"]');
-            if (ta) ta.focus();
-        }
-        showMessage("已记录", 1500);
     }
 
     async deleteNote(id) {
@@ -7823,8 +9371,8 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
         const pending = PRO_CARD_KEYS.includes(pendingCard) ? pendingCard : "";
         const meta = pending ? CARDS.find((c) => c.key === pending) : null;
         const lead = pending && meta
-            ? `输入激活码解锁「${meta.label}」${["subscriptions", "assets", "habits"].includes(pending) ? "Pro 卡片" : "联动卡片"}；激活后开关会同时打开。`
-            : "输入激活码解锁「订阅管理」「我的装备」「习惯打卡」「书房」「光影图库」「项目节点」Pro 卡片。";
+            ? `输入激活码解锁「${meta.label}」${["subscriptions", "assets", "movies"].includes(pending) ? "Pro 卡片" : "联动卡片"}；激活后开关会同时打开。`
+            : "输入激活码解锁「订阅管理」「我的装备」「影视库」「书房」「光影图库」「项目节点」Pro 卡片。";
         const status = active ? `<div class="swh-license__cur">当前授权：${esc(pro.payload.n)} · ${esc(fmtLicenseExpiry(pro.payload))}</div>` : "";
         const root = this.openModal(`
 <div class="swh-modal__head">
@@ -7899,11 +9447,16 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
                 project: { pkg: "swc-project-hub", pname: "项目管家", card: "项目节点" },
                 reader: { pkg: "swc-reader", pname: "书房", card: "书房" }
             }[pending];
-            const on = pm ? await this.pluginEnabled(pm.pkg) : false;
-            if (this.detached) return;
-            pendingMsg = on ? `已激活 Pro，已开启「${pm.card}」卡片` : `已激活 Pro；${pm ? pm.pname : "对应"}插件未启用，启用后可打开卡片`;
+            if (pm) {
+                const on = await this.pluginEnabled(pm.pkg);
+                if (this.detached) return;
+                pendingMsg = on ? `已激活 Pro，已开启「${pm.card}」卡片` : `已激活 Pro；${pm.pname}插件未启用，启用后可打开卡片`;
+            } else {
+                const meta = CARDS.find((c) => c.key === pending);
+                pendingMsg = meta ? `已激活 Pro，已开启「${meta.label}」卡片` : "已激活 Pro，Pro 卡片已解锁";
+            }
         }
-        showMessage(pendingMsg || "已激活 Pro，联动卡片已解锁", pendingMsg && pendingMsg.includes("未启用") ? 2800 : 2400);
+        showMessage(pendingMsg || "已激活 Pro，Pro 卡片已解锁", pendingMsg && pendingMsg.includes("未启用") ? 2800 : 2400);
         this.load();
     }
 
@@ -7915,7 +9468,7 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
         await p.saveConfigNow();
         this.closeModal();
         this.render();
-        showMessage("已移除 Pro 授权，联动卡片已锁定", 2200);
+        showMessage("已移除 Pro 授权，Pro 卡片已锁定", 2200);
     }
 
     openModal(inner, boxClass, key) {
@@ -7936,6 +9489,14 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
             const t = e.target.closest && e.target.closest("[data-act]");
             if (!t || !root.contains(t)) return;
             this.handleAction(t, e);
+        });
+        root.addEventListener("error", this._onImgErr, true);
+        root.addEventListener("keydown", (e) => {
+            const t = e.target;
+            if (t && t.dataset && t.dataset.movDbq !== undefined && !e.isComposing && e.keyCode !== 229 && e.key === "Enter") {
+                e.preventDefault();
+                this.searchDoubanInModal();
+            }
         });
         root.addEventListener("input", (e) => {
             const t = e.target;
@@ -8214,6 +9775,7 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
     }
 
     async saveCapture() {
+        if (this._capSaving) return;
         const ta = this.modalEl && this.modalEl.querySelector("[data-cap-text]");
         const text = String((ta ? ta.value : this._capText) || "").trim();
         if (!text) { showMessage(this._capTab === "todo" ? "先写下要做的事" : "先写点什么再记录", 1800, "error"); return; }
@@ -8228,24 +9790,30 @@ ${isProTab ? `<section class="swh-optscard swh-procard" data-setsec="pro">
             showMessage("已加到今日待办", 1500);
             return;
         }
-        const p = this.plugin;
-        const item = { id: uid("n"), text: text.slice(0, 2000), ts: Date.now() };
-        p.notes.items.unshift(item);
-        if (p.notes.items.length > 500) p.notes.items.length = 500;
-        await p.saveNotes();
-        const cfg = p.config;
-        if (cfg.noteMode === "append" && cfg.noteDoc && cfg.noteDoc.id) {
-            try {
-                const md = `- ${fmtNoteTime(item.ts)} ${item.text.replace(/\r?\n+/g, " ")}`;
-                await post("/api/block/appendBlock", { dataType: "markdown", data: md, parentID: cfg.noteDoc.id });
-            } catch (e) {
-                showMessage("已记到本地，追加到笔记失败：" + ((e && e.message) || e), 3800, "error");
+        this._capSaving = true;
+        try {
+            const p = this.plugin;
+            const item = { id: uid("n"), text: text.slice(0, 2000), ts: Date.now() };
+            p.notes.items.unshift(item);
+            if (p.notes.items.length > 500) p.notes.items.length = 500;
+            await p.saveNotes();
+            const cfg = p.config;
+            if (cfg.noteMode === "append" && cfg.noteDoc && cfg.noteDoc.id) {
+                try {
+                    const md = `- ${fmtNoteTime(item.ts)} ${item.text.replace(/\r?\n+/g, " ")}`;
+                    await post("/api/block/appendBlock", { dataType: "markdown", data: md, parentID: cfg.noteDoc.id });
+                } catch (e) {
+                    showMessage("已记到本地，追加到笔记失败：" + ((e && e.message) || e), 3800, "error");
+                }
             }
+            if (this.detached) return;
+            this.closeModal();
+            if (this.page !== "home") this.page = "home";
+            this.render();
+            showMessage("已记录", 1500);
+        } finally {
+            this._capSaving = false;
         }
-        this.closeModal();
-        if (this.page !== "home") this.page = "home";
-        this.render();
-        showMessage("已记录", 1500);
     }
 
     /* ---------------- 快捷键提示 ---------------- */
@@ -9234,23 +10802,29 @@ ${styleRows}
             return;
         }
         const drag = this._drag;
+        this.updateDragAutoScroll(this.findDragScroller(drag), e.clientY);
         if (drag.kind === "card") {
-            const zone = e.target.closest && e.target.closest(".swh-cards, .swh-railcard");
-            if (!zone) return;
             const isRail = RAIL_KEYS.includes(drag.id);
+            let zone = e.target.closest && e.target.closest(".swh-cards, .swh-railcard");
+            if (!zone) {
+                // 拖到顶部导航/问候区或底部边缘时仍保持可拖放状态，方便触发边缘自动滚动
+                e.preventDefault();
+                try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
+                return;
+            }
             if (this.viewScope === "dock") {
                 if (!zone.classList.contains("swh-cards")) return;
             } else if (isRail !== zone.classList.contains("swh-railcard")) return;
             e.preventDefault();
             try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
             this.clearDropMarks(this.el);
-            const sel = isRail ? ".swh-rcard" : ".swh-card";
-            const over = e.target.closest && e.target.closest(sel);
-            if (over && zone.contains(over) && over.dataset.card !== drag.id) {
-                const r = over.getBoundingClientRect();
-                const after = isRail ? (e.clientY > r.top + r.height / 2)
-                    : ((e.clientY > r.top + r.height / 2) || (e.clientY > r.top + r.height * 0.3 && e.clientX > r.left + r.width / 2));
-                over.classList.add(after ? "is-drop-after" : "is-drop-before");
+            const sel = (this.viewScope !== "dock" && isRail) ? ".swh-rcard" : ".swh-card";
+            const hit = this.findCardDropTarget(zone, sel, drag.id, e.target, e.clientX, e.clientY);
+            if (hit && hit.el) {
+                this._dragTarget = { key: hit.key, after: hit.after };
+                hit.el.classList.add(hit.after ? "is-drop-after" : "is-drop-before");
+            } else {
+                this._dragTarget = null;
             }
             return;
         }
@@ -9318,20 +10892,35 @@ ${styleRows}
             if (!zone) { this.clearDrag(); return; }
             e.preventDefault();
             const keys = (isRail ? cardState.railOrder : cardState.cardOrder).slice();
-            const sel = isRail ? ".swh-rcard" : ".swh-card";
-            const over = e.target.closest && e.target.closest(sel);
-            const overKey = over && zone.contains(over) && over.dataset.card !== drag.id ? over.dataset.card : "";
+            const sel = (this.viewScope !== "dock" && isRail) ? ".swh-rcard" : ".swh-card";
+            const hit = this.findCardDropTarget(zone, sel, drag.id, e.target, e.clientX, e.clientY) || this._dragTarget;
+            if (!hit || !hit.key || hit.key === drag.id) { this.clearDrag(); return; }
+            if (!isRail && this.viewScope !== "dock") {
+                // 锁定当前所有非整行卡片的列归属，并将被拖卡片归入目标卡片所在列，避免双列瀑布流跨列乱跳
+                const colsMap = Object.assign({}, cfg.cardCols || {});
+                const gRect = zone.getBoundingClientRect();
+                const midX = gRect.left + gRect.width / 2;
+                Array.from(zone.querySelectorAll(":scope > .swh-card")).forEach((c) => {
+                    const k = c.dataset.card;
+                    if (!k || c.classList.contains("swh-card--wide")) return;
+                    const col = Number(c.dataset.col) || ((c.getBoundingClientRect().left + c.getBoundingClientRect().width / 2) < midX ? 1 : 2);
+                    colsMap[k] = col === 2 ? 2 : 1;
+                });
+                const targetEl = hit.el || zone.querySelector(`:scope > .swh-card[data-card="${hit.key}"]`);
+                if (targetEl && !targetEl.classList.contains("swh-card--wide")) {
+                    const tCol = Number(targetEl.dataset.col) || ((targetEl.getBoundingClientRect().left + targetEl.getBoundingClientRect().width / 2) < midX ? 1 : 2);
+                    colsMap[drag.id] = tCol === 2 ? 2 : 1;
+                } else if (targetEl && targetEl.classList.contains("swh-card--wide")) {
+                    colsMap[drag.id] = e.clientX < midX ? 1 : 2;
+                }
+                cfg.cardCols = colsMap;
+            }
             const from = keys.indexOf(drag.id);
             if (from === -1) { this.clearDrag(); return; }
             keys.splice(from, 1);
-            let pos = keys.length;
-            if (overKey) {
-                const r = over.getBoundingClientRect();
-                const after = isRail ? (e.clientY > r.top + r.height / 2)
-                    : ((e.clientY > r.top + r.height / 2) || (e.clientY > r.top + r.height * 0.3 && e.clientX > r.left + r.width / 2));
-                const ti = keys.indexOf(overKey);
-                if (ti !== -1) pos = after ? ti + 1 : ti;
-            }
+            const ti = keys.indexOf(hit.key);
+            if (ti === -1) { this.clearDrag(); return; }
+            const pos = hit.after ? ti + 1 : ti;
             keys.splice(pos, 0, drag.id);
             cardState.setOrder(isRail, keys);
             this.plugin.saveConfigNow();
@@ -9412,8 +11001,83 @@ ${styleRows}
         }
     }
 
+    /* 统一计算卡片拖拽落点：直接命中目标卡片或落在卡片间隙时吸附到最近卡片，按上下半区精准判前后 */ 
+    findCardDropTarget(zone, sel, dragId, targetEl, clientX, clientY) {
+        if (!zone) return null;
+        let over = targetEl && targetEl.closest ? targetEl.closest(sel) : null;
+        if (over && (!zone.contains(over) || over.dataset.card === dragId)) over = null;
+        if (!over) {
+            const cards = Array.from(zone.querySelectorAll(`:scope > ${sel}`)).filter((c) => c.dataset.card && c.dataset.card !== dragId);
+            let best = null;
+            let bestDist = Infinity;
+            for (const c of cards) {
+                const r = c.getBoundingClientRect();
+                if (!r.width || !r.height) continue;
+                const dx = clientX < r.left ? (r.left - clientX) : (clientX > r.right ? (clientX - r.right) : 0);
+                const dy = clientY < r.top ? (r.top - clientY) : (clientY > r.bottom ? (clientY - r.bottom) : 0);
+                // 优先同列吸附（水平偏移权重更高），间隙内按最近边吸附
+                const dist = dx * 2.5 + dy;
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = c;
+                }
+            }
+            over = best;
+        }
+        if (!over || !over.dataset.card) return null;
+        const r = over.getBoundingClientRect();
+        const after = clientY > r.top + r.height / 2;
+        return { el: over, key: over.dataset.card, after };
+    }
+
+    findDragScroller(drag) {
+        if (!this.el) return null;
+        const isRail = drag && drag.kind === "card" && this.viewScope !== "dock" && RAIL_KEYS.includes(drag.id);
+        const sels = isRail ? [".swh-railcard", ".swh-rail", ".swh-root"] : [".swh-body", ".swh-root"];
+        for (const s of sels) {
+            const el = this.el.querySelector(s);
+            if (el && el.scrollHeight > el.clientHeight + 2) return el;
+        }
+        return null;
+    }
+
+    updateDragAutoScroll(scroller, clientY) {
+        if (!scroller || !this._drag || this.detached) { this.stopDragAutoScroll(); return; }
+        const r = scroller.getBoundingClientRect();
+        if (!r.height) { this.stopDragAutoScroll(); return; }
+        const edge = Math.min(110, Math.max(64, r.height * 0.16));
+        let vy = 0;
+        if (clientY < r.top + edge) {
+            const ratio = Math.min(1, Math.max(0, (r.top + edge - clientY) / edge));
+            vy = -(4 + ratio * ratio * 20);
+        } else if (clientY > r.bottom - edge) {
+            const ratio = Math.min(1, Math.max(0, (clientY - (r.bottom - edge)) / edge));
+            vy = 4 + ratio * ratio * 20;
+        }
+        if (!vy) { this.stopDragAutoScroll(); return; }
+        this._dragScroll = { el: scroller, vy };
+        if (!this._dragScrollRaf) {
+            const tick = () => {
+                this._dragScrollRaf = 0;
+                if (!this._drag || this.detached || !this._dragScroll || !this._dragScroll.vy) return;
+                const { el, vy: step } = this._dragScroll;
+                if (!el || !el.isConnected) { this._dragScroll = null; return; }
+                el.scrollTop += step;
+                this._dragScrollRaf = requestAnimationFrame(tick);
+            };
+            this._dragScrollRaf = requestAnimationFrame(tick);
+        }
+    }
+
+    stopDragAutoScroll() {
+        if (this._dragScrollRaf) { cancelAnimationFrame(this._dragScrollRaf); this._dragScrollRaf = 0; }
+        this._dragScroll = null;
+    }
+
     clearDrag(rerender) {
+        this.stopDragAutoScroll();
         this._drag = null;
+        this._dragTarget = null;
         clearTimeout(this._dragTimer);
         this._dragTimer = setTimeout(() => { this._dragging = false; }, 80);
         if (this.el) {
@@ -9421,6 +11085,349 @@ ${styleRows}
             this.el.querySelectorAll(".is-dragging").forEach((n) => n.classList.remove("is-dragging"));
         }
         if (rerender) this.render();
+    }
+
+    /* ---------------- 可视化页面布局编辑器 ---------------- */
+
+    getLayoutCardMeta(key) {
+        const c = CARDS.find((x) => x.key === key);
+        return c || { key, label: key, desc: "" };
+    }
+
+    isCardUnavailable(key) {
+        if (this.plugin.cardLocked(key)) return true;
+        if (key === "gallery" && this.data.gallery && this.data.gallery.pluginOn === false) return true;
+        if (key === "reader" && this.data.reader && this.data.reader.pluginOn === false) return true;
+        if (key === "project" && this.data.nodes && this.data.nodes.pluginOn === false) return true;
+        return false;
+    }
+
+    getLayoutState() {
+        const cfg = this.plugin.config;
+        const cardState = this.getCardState();
+        const hiddenSet = new Set(Array.isArray(cardState.hidden) ? cardState.hidden : []);
+        const wideSet = new Set(Array.isArray(cfg.wideCards) ? cfg.wideCards : []);
+        const isDock = this.viewScope === "dock";
+        if (isDock) {
+            const mainVis = cardState.cardOrder.filter((k) => !hiddenSet.has(k) && !this.isCardUnavailable(k));
+            const railVis = cardState.railOrder.filter((k) => !hiddenSet.has(k) && !this.isCardUnavailable(k));
+            const hidden = CARD_KEYS.concat(RAIL_KEYS).filter((k) => hiddenSet.has(k) && !this.isCardUnavailable(k));
+            return { isDock: true, dockMain: mainVis, dockRail: railVis, hidden, wideSet };
+        }
+        // 读取当前页面真实列归属，保证打开布局弹窗时左右列与主页完全一致
+        const domCols = {};
+        if (this.el) {
+            const grid = this.el.querySelector(".swh-cards");
+            if (grid) {
+                const gRect = grid.getBoundingClientRect();
+                const midX = gRect.left + gRect.width / 2;
+                Array.from(grid.querySelectorAll(":scope > .swh-card")).forEach((el) => {
+                    const k = el.dataset.card;
+                    if (!k) return;
+                    const dc = Number(el.dataset.col);
+                    if (dc === 1 || dc === 2) domCols[k] = dc;
+                    else if (!el.classList.contains("swh-card--wide") && gRect.width > 0) {
+                        const er = el.getBoundingClientRect();
+                        domCols[k] = (er.left + er.width / 2) < midX ? 1 : 2;
+                    }
+                });
+            }
+        }
+        const savedCols = (cfg.cardCols && typeof cfg.cardCols === "object") ? cfg.cardCols : {};
+        const col1 = [];
+        const col2 = [];
+        let alt = 1;
+        cardState.cardOrder.forEach((k) => {
+            if (hiddenSet.has(k) || this.isCardUnavailable(k)) return;
+            const c = savedCols[k] || domCols[k] || alt;
+            if (c === 2) col2.push(k);
+            else col1.push(k);
+            alt = alt === 1 ? 2 : 1;
+        });
+        const rail = cardState.railOrder.filter((k) => !hiddenSet.has(k) && !this.isCardUnavailable(k));
+        const hidden = CARD_KEYS.concat(RAIL_KEYS).filter((k) => hiddenSet.has(k) && !this.isCardUnavailable(k));
+        return { isDock: false, col1, col2, rail, hidden, wideSet };
+    }
+
+    layoutItemHTML(key, zone, isMain, wideSet) {
+        const meta = this.getLayoutCardMeta(key);
+        const isWide = isMain && wideSet.has(key);
+        return `
+<div class="swh-lyitem${isWide ? " is-wide" : ""}" draggable="true" data-ly-item="${esc(key)}" data-ly-zone="${esc(zone)}">
+    <span class="swh-lyitem__grip" aria-hidden="true">${ICON.grip}</span>
+    <span class="swh-lyitem__name">${esc(meta.label)}</span>
+    <div class="swh-lyitem__ops">
+        ${isMain ? `<button type="button" class="swh-lypill${isWide ? " is-on" : ""}" data-act="ly-wide" data-id="${esc(key)}" title="${isWide ? "当前为整行跨两列，点击改为半宽" : "点击切换为整行跨两列"}">${isWide ? "整行" : "半宽"}</button>` : ""}
+        <button type="button" class="swh-lyhide" data-act="ly-hide" data-id="${esc(key)}" title="隐藏此卡片" aria-label="隐藏 ${esc(meta.label)}">${ICON.close}</button>
+    </div>
+</div>`;
+    }
+
+    layoutBoardHTML() {
+        const st = this.getLayoutState();
+        const hiddenHTML = st.hidden.length ? `
+<div class="swh-lyhidden">
+    <div class="swh-lyhidden__lbl">已隐藏卡片 <span>点击恢复显示</span></div>
+    <div class="swh-lyhidden__chips">
+        ${st.hidden.map((k) => {
+            const m = this.getLayoutCardMeta(k);
+            return `<button type="button" class="swh-lychip" data-act="ly-show" data-id="${esc(k)}">+ ${esc(m.label)}</button>`;
+        }).join("")}
+    </div>
+</div>` : "";
+        if (st.isDock) {
+            return `
+<div class="swh-lyboard swh-lyboard--dock">
+    <div class="swh-lycol" data-ly-col="dockMain">
+        <div class="swh-lycol__head"><b>主栏卡片</b><span>${st.dockMain.length} 张</span></div>
+        <div class="swh-lylist" data-ly-list="dockMain">
+            ${st.dockMain.length ? st.dockMain.map((k) => this.layoutItemHTML(k, "dockMain", false, st.wideSet)).join("") : `<div class="swh-lyempty">暂无显示卡片</div>`}
+        </div>
+    </div>
+    <div class="swh-lycol" data-ly-col="dockRail">
+        <div class="swh-lycol__head"><b>侧栏小卡片</b><span>${st.dockRail.length} 张</span></div>
+        <div class="swh-lylist" data-ly-list="dockRail">
+            ${st.dockRail.length ? st.dockRail.map((k) => this.layoutItemHTML(k, "dockRail", false, st.wideSet)).join("") : `<div class="swh-lyempty">暂无显示卡片</div>`}
+        </div>
+    </div>
+</div>
+${hiddenHTML}`;
+        }
+        return `
+<div class="swh-lyboard">
+    <div class="swh-lycol" data-ly-col="col1">
+        <div class="swh-lycol__head"><b>主栏 · 左列</b><span>${st.col1.length} 张</span></div>
+        <div class="swh-lylist" data-ly-list="col1">
+            ${st.col1.length ? st.col1.map((k) => this.layoutItemHTML(k, "col1", true, st.wideSet)).join("") : `<div class="swh-lyempty">拖卡片到这里</div>`}
+        </div>
+    </div>
+    <div class="swh-lycol" data-ly-col="col2">
+        <div class="swh-lycol__head"><b>主栏 · 右列</b><span>${st.col2.length} 张</span></div>
+        <div class="swh-lylist" data-ly-list="col2">
+            ${st.col2.length ? st.col2.map((k) => this.layoutItemHTML(k, "col2", true, st.wideSet)).join("") : `<div class="swh-lyempty">拖卡片到这里</div>`}
+        </div>
+    </div>
+    <div class="swh-lycol swh-lycol--rail" data-ly-col="rail">
+        <div class="swh-lycol__head"><b>右侧边栏</b><span>${st.rail.length} 张</span></div>
+        <div class="swh-lylist" data-ly-list="rail">
+            ${st.rail.length ? st.rail.map((k) => this.layoutItemHTML(k, "rail", false, st.wideSet)).join("") : `<div class="swh-lyempty">暂无显示卡片</div>`}
+        </div>
+    </div>
+</div>
+${hiddenHTML}`;
+    }
+
+    syncLayoutModal() {
+        if (!this.modalEl || this._modalKey !== "layout-editor") return;
+        const wrap = this.modalEl.querySelector("[data-ly-wrap]");
+        if (wrap) wrap.innerHTML = this.layoutBoardHTML();
+    }
+
+    openLayoutModal() {
+        const root = this.openModal(`
+<div class="swh-modal__head">
+    <div class="swh-modal__titles">
+        <div class="swh-modal__title">页面布局</div>
+        <div class="swh-modal__sub">拖动卡片名称块自由调整左/右列与上下顺序，修改实时生效</div>
+    </div>
+    <button type="button" class="swh-modal__x" data-act="modal-close" title="关闭" aria-label="关闭">${ICON.close}</button>
+</div>
+<div class="swh-lywrap" data-ly-wrap>${this.layoutBoardHTML()}</div>
+<div class="swh-modal__foot">
+    <button type="button" class="swh-btn swh-btn--ghost" data-act="ly-reset">恢复默认布局</button>
+    <div class="swh-modal__acts">
+        <button type="button" class="swh-btn swh-btn--primary" data-act="modal-close">完成</button>
+    </div>
+</div>`, "swh-modal__box--ly", "layout-editor");
+        if (!root) return;
+        let lyDrag = null;
+        const clearMarks = () => {
+            root.querySelectorAll(".is-ly-before, .is-ly-after, .is-ly-over, .is-ly-dragging").forEach((n) => {
+                n.classList.remove("is-ly-before", "is-ly-after", "is-ly-over", "is-ly-dragging");
+            });
+        };
+        const compatibleZone = (fromZone, toZone) => {
+            if (fromZone === toZone) return true;
+            if ((fromZone === "col1" || fromZone === "col2") && (toZone === "col1" || toZone === "col2")) return true;
+            return false;
+        };
+        root.addEventListener("dragstart", (e) => {
+            const item = e.target.closest && e.target.closest("[data-ly-item]");
+            if (!item || !root.contains(item)) return;
+            if (e.target.closest && e.target.closest("button")) { e.preventDefault(); return; }
+            lyDrag = { key: item.dataset.lyItem, zone: item.dataset.lyZone };
+            item.classList.add("is-ly-dragging");
+            try {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", lyDrag.key);
+            } catch (err) { /* ignore */ }
+        });
+        root.addEventListener("dragover", (e) => {
+            if (!lyDrag) return;
+            const col = e.target.closest && e.target.closest("[data-ly-col]");
+            if (!col || !root.contains(col)) return;
+            const toZone = col.dataset.lyCol;
+            if (!compatibleZone(lyDrag.zone, toZone)) return;
+            e.preventDefault();
+            try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
+            root.querySelectorAll(".is-ly-before, .is-ly-after, .is-ly-over").forEach((n) => {
+                n.classList.remove("is-ly-before", "is-ly-after", "is-ly-over");
+            });
+            col.classList.add("is-ly-over");
+            const over = e.target.closest && e.target.closest("[data-ly-item]");
+            if (over && col.contains(over) && over.dataset.lyItem !== lyDrag.key) {
+                const r = over.getBoundingClientRect();
+                const after = e.clientY > r.top + r.height / 2;
+                over.classList.add(after ? "is-ly-after" : "is-ly-before");
+            }
+        });
+        root.addEventListener("drop", (e) => {
+            if (!lyDrag) return;
+            const col = e.target.closest && e.target.closest("[data-ly-col]");
+            if (!col || !root.contains(col)) { clearMarks(); lyDrag = null; return; }
+            const toZone = col.dataset.lyCol;
+            if (!compatibleZone(lyDrag.zone, toZone)) { clearMarks(); lyDrag = null; return; }
+            e.preventDefault();
+            const over = e.target.closest && e.target.closest("[data-ly-item]");
+            let targetKey = "";
+            let after = true;
+            if (over && col.contains(over) && over.dataset.lyItem !== lyDrag.key) {
+                targetKey = over.dataset.lyItem;
+                const r = over.getBoundingClientRect();
+                after = e.clientY > r.top + r.height / 2;
+            } else {
+                // 落在空白区时按鼠标位置找最近的一项或插到末尾
+                const items = Array.from(col.querySelectorAll("[data-ly-item]")).filter((n) => n.dataset.lyItem !== lyDrag.key);
+                if (items.length) {
+                    const firstR = items[0].getBoundingClientRect();
+                    if (e.clientY < firstR.top) {
+                        targetKey = items[0].dataset.lyItem;
+                        after = false;
+                    } else {
+                        targetKey = items[items.length - 1].dataset.lyItem;
+                        after = true;
+                    }
+                }
+            }
+            const dragInfo = lyDrag;
+            clearMarks();
+            lyDrag = null;
+            this.applyLayoutMove(dragInfo.key, dragInfo.zone, toZone, targetKey, after);
+        });
+        root.addEventListener("dragend", () => {
+            clearMarks();
+            lyDrag = null;
+        });
+    }
+
+    applyLayoutMove(dragKey, fromZone, toZone, targetKey, after) {
+        const cfg = this.plugin.config;
+        const cardState = this.getCardState();
+        const st = this.getLayoutState();
+        if (st.isDock) {
+            const isRail = toZone === "dockRail";
+            const vis = (isRail ? st.dockRail : st.dockMain).slice();
+            const fi = vis.indexOf(dragKey);
+            if (fi === -1) return;
+            vis.splice(fi, 1);
+            let pos = vis.length;
+            if (targetKey) {
+                const ti = vis.indexOf(targetKey);
+                if (ti !== -1) pos = after ? ti + 1 : ti;
+            }
+            vis.splice(pos, 0, dragKey);
+            const base = isRail ? cardState.railOrder : cardState.cardOrder;
+            const rest = base.filter((k) => !vis.includes(k));
+            cardState.setOrder(isRail, vis.concat(rest));
+            this.plugin.saveConfigNow();
+            this.render();
+            this.syncLayoutModal();
+            return;
+        }
+        if (toZone === "rail") {
+            const vis = st.rail.slice();
+            const fi = vis.indexOf(dragKey);
+            if (fi === -1) return;
+            vis.splice(fi, 1);
+            let pos = vis.length;
+            if (targetKey) {
+                const ti = vis.indexOf(targetKey);
+                if (ti !== -1) pos = after ? ti + 1 : ti;
+            }
+            vis.splice(pos, 0, dragKey);
+            const rest = cardState.railOrder.filter((k) => !vis.includes(k));
+            cardState.setOrder(true, vis.concat(rest));
+            this.plugin.saveConfigNow();
+            this.render();
+            this.syncLayoutModal();
+            return;
+        }
+        // 主栏左列 / 右列重排与跨列移动
+        const c1 = st.col1.filter((k) => k !== dragKey);
+        const c2 = st.col2.filter((k) => k !== dragKey);
+        const dest = toZone === "col2" ? c2 : c1;
+        let pos = dest.length;
+        if (targetKey) {
+            const ti = dest.indexOf(targetKey);
+            if (ti !== -1) pos = after ? ti + 1 : ti;
+        }
+        dest.splice(pos, 0, dragKey);
+        const colsMap = Object.assign({}, cfg.cardCols || {});
+        c1.forEach((k) => { colsMap[k] = 1; });
+        c2.forEach((k) => { colsMap[k] = 2; });
+        cfg.cardCols = colsMap;
+        // 交替合并左右列顺序，兼顾窄屏单列展示与宽卡片位置
+        const merged = [];
+        const maxLen = Math.max(c1.length, c2.length);
+        for (let i = 0; i < maxLen; i++) {
+            if (i < c1.length) merged.push(c1[i]);
+            if (i < c2.length) merged.push(c2[i]);
+        }
+        const rest = cardState.cardOrder.filter((k) => !merged.includes(k));
+        cardState.setOrder(false, merged.concat(rest));
+        this.plugin.saveConfigNow();
+        this.render();
+        this.syncLayoutModal();
+    }
+
+    toggleLayoutWide(key) {
+        if (!CARD_KEYS.includes(key)) return;
+        const cfg = this.plugin.config;
+        const cur = Array.isArray(cfg.wideCards) ? cfg.wideCards.slice() : [];
+        const idx = cur.indexOf(key);
+        if (idx >= 0) cur.splice(idx, 1);
+        else cur.push(key);
+        cfg.wideCards = cur;
+        this.plugin.saveConfigNow();
+        this.render();
+        this.syncLayoutModal();
+    }
+
+    toggleLayoutHide(key, hide) {
+        if (!hide && this.plugin.cardLocked(key)) { this.openLicense(key); return; }
+        const cardState = this.getCardState();
+        const set = new Set(cardState.hidden);
+        if (hide) set.add(key);
+        else set.delete(key);
+        cardState.setHidden(Array.from(set));
+        this.plugin.saveConfigNow();
+        this.render();
+        this.syncLayoutModal();
+    }
+
+    resetLayoutToDefault() {
+        const cfg = this.plugin.config;
+        const cardState = this.getCardState();
+        cardState.setOrder(false, CARD_KEYS.slice());
+        cardState.setOrder(true, RAIL_KEYS.slice());
+        if (this.viewScope !== "dock") {
+            cfg.cardCols = {};
+            cfg.wideCards = [];
+        }
+        this.plugin.saveConfigNow();
+        this.render();
+        this.syncLayoutModal();
+        showMessage("已恢复默认布局", 1600, "info");
     }
 
     /* ---------------- 自绘下拉 ---------------- */
@@ -9642,7 +11649,14 @@ ${styleRows}
                 if (!this.ui.reader) this.ui.reader = { tab: "books" };
                 if (this.ui.reader.tab === tab) break;
                 this.ui.reader.tab = tab;
-                this.render();
+                const rCard = this.el && this.el.querySelector('[data-card="reader"]');
+                if (rCard && this.page === "home") {
+                    rCard.outerHTML = this.cardReaderHTML();
+                    this.syncCardsMasonry();
+                    this.scheduleScrollMark();
+                } else {
+                    this.render();
+                }
                 break;
             }
             case "gallery-go":
@@ -9660,6 +11674,21 @@ ${styleRows}
                 break;
             case "refresh":
                 this.load();
+                break;
+            case "layout-open":
+                this.openLayoutModal();
+                break;
+            case "ly-wide":
+                if (t.dataset.id) this.toggleLayoutWide(t.dataset.id);
+                break;
+            case "ly-hide":
+                if (t.dataset.id) this.toggleLayoutHide(t.dataset.id, true);
+                break;
+            case "ly-show":
+                if (t.dataset.id) this.toggleLayoutHide(t.dataset.id, false);
+                break;
+            case "ly-reset":
+                this.resetLayoutToDefault();
                 break;
             case "weather-refresh":
                 this.refreshWeather(true);
@@ -9779,6 +11808,101 @@ ${styleRows}
                 this.render();
                 break;
             }
+            /* 影音墙（电影 / 剧集 · 豆瓣联动） */
+            case "mov-open-page":
+                if (this.plugin.cardLocked("movies")) { this.openLicense("movies"); break; }
+                this.page = "movies";
+                this.render();
+                break;
+            case "mov-add":
+                this.openMovieModal(null);
+                break;
+            case "mov-detail":
+                if (t.dataset.id) this.openMovieDetailModal(t.dataset.id);
+                break;
+            case "mov-edit":
+                if (t.dataset.id) this.openMovieModal(t.dataset.id);
+                break;
+            case "mov-save":
+                this.saveMovieFromModal();
+                break;
+            case "mov-del":
+                if (t.dataset.id) this.deleteMovie(t.dataset.id);
+                break;
+            case "mov-status-filter":
+                this.moviesUI().status = t.dataset.val || "all";
+                this.refreshMoviesView(null);
+                break;
+            case "mov-type-filter":
+                this.moviesUI().type = t.dataset.val || "all";
+                this.refreshMoviesView(null);
+                break;
+            case "mov-sort": {
+                const st = this.moviesUI();
+                const order = ["updated", "douban", "my", "year"];
+                st.sort = order[(order.indexOf(st.sort) + 1) % order.length];
+                this.refreshMoviesView(null);
+                break;
+            }
+            case "mov-form-type":
+                if (this._movDraft && t.dataset.val) {
+                    this._movDraft.type = t.dataset.val === "tv" ? "tv" : "movie";
+                    if (this.modalEl) {
+                        this.modalEl.querySelectorAll('[data-act="mov-form-type"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === this._movDraft.type));
+                        const epRow = this.modalEl.querySelector("[data-mov-eprow]");
+                        if (epRow) epRow.classList.toggle("is-hide", this._movDraft.type !== "tv");
+                    }
+                }
+                break;
+            case "mov-form-status":
+                if (this._movDraft && t.dataset.val) {
+                    this._movDraft.status = t.dataset.val;
+                    if (this.modalEl) {
+                        this.modalEl.querySelectorAll('[data-act="mov-form-status"]').forEach((b) => b.classList.toggle("is-on", b.dataset.val === t.dataset.val));
+                    }
+                }
+                break;
+            case "mov-form-rate":
+                if (this._movDraft && t.dataset.val) {
+                    const r = Number(t.dataset.val) || 0;
+                    this._movDraft.myRating = this._movDraft.myRating === r ? 0 : r;
+                    if (this.modalEl) {
+                        this.modalEl.querySelectorAll('[data-act="mov-form-rate"]').forEach((b) => {
+                            const n = Number(b.dataset.val) || 0;
+                            const on = this._movDraft.myRating >= n;
+                            b.classList.toggle("is-on", on);
+                            b.innerHTML = on ? ICON.starFill : ICON.star;
+                        });
+                    }
+                }
+                break;
+            case "mov-db-search":
+                this.searchDoubanInModal();
+                break;
+            case "mov-db-pick":
+                if (t.dataset.idx !== undefined) this.pickDoubanResult(Number(t.dataset.idx));
+                break;
+            case "mov-open-db":
+                if (t.dataset.url) openExternalUrl(t.dataset.url);
+                break;
+            case "mov-sync-db":
+                if (t.dataset.id) this.refreshMovieFromDouban(t.dataset.id);
+                break;
+            case "mov-quick-status":
+                if (t.dataset.id && t.dataset.val) this.quickMovieStatus(t.dataset.id, t.dataset.val);
+                break;
+            case "mov-quick-rate":
+                if (t.dataset.id && t.dataset.val) this.quickMovieRate(t.dataset.id, Number(t.dataset.val));
+                break;
+            case "mov-ep-inc":
+                if (t.dataset.id) this.quickMovieEp(t.dataset.id, 1);
+                break;
+            case "mov-ep-dec":
+                if (t.dataset.id) this.quickMovieEp(t.dataset.id, -1);
+                break;
+            case "mov-doc":
+                if (t.dataset.id) this.openOrCreateMovieDoc(t.dataset.id);
+                break;
             /* 习惯打卡 */
             case "habit-add":
                 this.openHabitModal(null);
@@ -10199,10 +12323,13 @@ ${styleRows}
                 break;
             case "cal-today": {
                 const d = new Date();
-                this.ui.cal.y = d.getFullYear();
-                this.ui.cal.m = d.getMonth();
+                const y = d.getFullYear();
+                const m = d.getMonth();
+                this.ui.cal.y = y;
+                this.ui.cal.m = m;
                 this.render();
-                this.fetchMonthDots(d.getFullYear(), d.getMonth()).then((dots) => {
+                this.fetchMonthDots(y, m).then((dots) => {
+                    if (this.detached || this.ui.cal.y !== y || this.ui.cal.m !== m) return;
                     this.data.dots = dots || {};
                     this.render();
                 }).catch(() => { /* ignore */ });
@@ -10285,7 +12412,7 @@ ${styleRows}
             case "toggle-nav": {
                 const key = t.dataset.nav;
                 if (!NAV_MID_KEYS.includes(key)) break;
-                if ((key === "subscriptions" || key === "assets") && p.cardLocked(key)) {
+                if ((key === "subscriptions" || key === "assets" || key === "movies") && p.cardLocked(key)) {
                     this.openLicense(key);
                     break;
                 }

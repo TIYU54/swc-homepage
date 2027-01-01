@@ -2,7 +2,7 @@
   "name": "swc-homepage",
   "author": "失焦",
   "url": "https://github.com/TIYU54/swc-homepage",
-  "version": "1.5.12",
+  "version": "1.5.13",
   "minAppVersion": "3.0.0",
   "backends": [
     "all"
@@ -16,8 +16,8 @@
     "zh_CN": "个人主页"
   },
   "description": {
-    "default": "A card-based personal homepage with top segmented navigation and two-column masonry layout: favorite docs with group tabs and drag sorting, recent docs, quick notes, today's todos, web bookmarks, a diary calendar, a 12-week writing heatmap, a weather card with live weather companion pet, focus timer and full-text search, plus 4 Pro cards: Subscriptions (monthly billing calendar, 24 service icons, dedicated detail page), Reader (arched book gallery & reading ideas deep-link), Lumen Gallery (5 display styles, album filtering) and Project Hub nodes. Settings → Cards has a Regular / Pro switch, 16 skins, follow-SiYuan theme and deep-night mode.",
-    "zh_CN": "卡片式个人主页：顶栏分段导航与双列瀑布流布局，常用文档分组切换与拖拽排序，随手记、今日待办、网页书签、日历日记、写作热力图、天气卡片与动态天气宠物、专注计时和全文搜索；4 张 Pro 卡片覆盖订阅管理（月历扣费视图、24 个主流图标、独立详情页）、书房（书籍画廊与想法一键直达高亮）、光影图库（5 种展示风格、相册筛选）与项目管家节点；内置 16 套皮肤、跟随思源与深夜模式，与项目管家同一套仪表盘风格。"
+    "default": "New Year's Special (Jan 1–3, 2027): Pro free for 3 days! A card-based personal homepage with top segmented navigation, visual page layout editor and two-column masonry layout: favorite docs, quick templates, recent docs, quick notes, today's todos, web bookmarks, habit tracker (7-day dots & streaks), countdowns, diary calendar, 12-week writing heatmap, weather card with companion pet, focus timer and full-text search, plus 6 Pro cards: Subscriptions, My Gear / Assets (daily depreciation & warranty alerts), Movies & TV (Douban import & top comments), Reader, Lumen Gallery and Project Hub nodes. 16 skins, follow-SiYuan theme and deep-night mode.",
+    "zh_CN": "【元旦特惠 1.1–1.3 三天 Pro 免费】卡片式个人主页：顶栏分段导航、可视化页面布局与双列瀑布流，内置常用文档、快捷模板、随手记、今日待办、网页书签、习惯打卡（7 天圆点与连续天数）、倒数日、日历日记、写作热力图、天气与天气宠物、专注计时和全文搜索；6 张 Pro 卡片覆盖订阅管理、我的装备（日均折旧与保修提醒）、影视库（豆瓣导入与高赞短评）、书房、光影图库与项目节点；内置 16 套皮肤、跟随思源与深夜模式。"
   },
   "readme": {
     "default": "README.md",
@@ -33,9 +33,12 @@
     "搜索",
     "最近文档",
     "常用文档",
+    "快捷模板",
     "书签",
+    "影视库",
     "日历",
     "日记",
+    "倒数日",
     "随手记",
     "统计",
     "图库",
@@ -47,6 +50,9 @@
     "项目节点",
     "书房",
     "订阅管理",
+    "我的装备",
+    "资产管理",
+    "习惯打卡",
     "快捷捕获"
   ]
 }
